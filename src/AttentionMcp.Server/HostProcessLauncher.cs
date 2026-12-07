@@ -13,7 +13,8 @@ public sealed class HostProcessLauncher : IHostLauncher
         var path = Environment.GetEnvironmentVariable(HostPathVariable);
         if (string.IsNullOrWhiteSpace(path))
         {
-            path = Path.Combine(AppContext.BaseDirectory, "AttentionMcp.Host.exe");
+            // Host lives in its own folder so it can be updated while MCP servers hold their files open.
+            path = Path.Combine(AppContext.BaseDirectory, "host", "AttentionMcp.Host.exe");
         }
 
         if (!File.Exists(path))

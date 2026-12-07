@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using AttentionMcp.Core;
 
@@ -17,7 +18,8 @@ public partial class PopupWindow : Window
     private readonly WindowFlasher _flasher;
     private readonly DispatcherTimer _ticker = new() { Interval = TimeSpan.FromSeconds(1) };
     private DateTimeOffset _lastReminder = DateTimeOffset.UtcNow;
-    private DateTimeOffset _autoHideAt = DateTimeOffset.MaxValue;
+    private TimeSpan? _autoHide;
+    private int _progressGeneration;
     private bool _responded;
 
     public PopupWindow(
@@ -53,8 +55,13 @@ public partial class PopupWindow : Window
 
         if (request.Kind == AttentionKind.Notify && request.Level != AttentionLevel.Urgent && settings.NotifyAutoHideSeconds > 0)
         {
-            _autoHideAt = DateTimeOffset.UtcNow.AddSeconds(settings.NotifyAutoHideSeconds);
+            _autoHide = TimeSpan.FromSeconds(settings.NotifyAutoHideSeconds);
+            MouseEnter += (_, _) => PauseAutoHide();
+            MouseLeave += (_, _) => StartProgress();
         }
+
+        ProgressBar.Fill = accent;
+        StartProgress();
 
         _ticker.Tick += (_, _) => OnTick();
         _ticker.Start();
@@ -95,7 +102,13 @@ public partial class PopupWindow : Window
         }
 
         Show();
-        _autoHideAt = DateTimeOffset.MaxValue;
+        if (_autoHide is not null)
+        {
+            _autoHide = null;
+            PauseAutoHide();
+            ProgressBar.Visibility = Visibility.Collapsed;
+        }
+
         if (activate)
         {
             Activate();
@@ -227,14 +240,6 @@ public partial class PopupWindow : Window
     private void OnTick()
     {
         var now = DateTimeOffset.UtcNow;
-        if (now >= _autoHideAt && !IsMouseOver && !IsKeyboardFocusWithin)
-        {
-            // Auto-hidden notifications stay unread in the tray.
-            _responded = true;
-            Close();
-            return;
-        }
-
         if (_request.Persistent && (now - _lastReminder).TotalSeconds >= _settings.PersistentReminderSeconds)
         {
             _lastReminder = now;
@@ -247,6 +252,60 @@ public partial class PopupWindow : Window
         }
 
         UpdateCountdown();
+    }
+
+    /// <summary>
+    /// Shrinks the bottom bar over the auto-hide period (restarted after hover) or over the remaining timeout.
+    /// </summary>
+    private void StartProgress()
+    {
+        double from;
+        TimeSpan duration;
+        if (_autoHide is { } autoHide)
+        {
+            from = 1;
+            duration = autoHide;
+        }
+        else if (_request.TimeoutSeconds > 0)
+        {
+            var total = TimeSpan.FromSeconds(_request.TimeoutSeconds);
+            duration = _request.CreatedAt + total - DateTimeOffset.UtcNow;
+            if (duration <= TimeSpan.Zero)
+            {
+                return;
+            }
+
+            from = duration / total;
+        }
+        else
+        {
+            return;
+        }
+
+        var generation = ++_progressGeneration;
+        var animation = new DoubleAnimation(from, 0, new Duration(duration));
+        if (_autoHide is not null)
+        {
+            animation.Completed += (_, _) =>
+            {
+                if (generation == _progressGeneration && !_responded && !IsMouseOver)
+                {
+                    // Auto-hidden notifications stay unread in the tray.
+                    _responded = true;
+                    Close();
+                }
+            };
+        }
+
+        ProgressBar.Visibility = Visibility.Visible;
+        ProgressScale.BeginAnimation(ScaleTransform.ScaleXProperty, animation);
+    }
+
+    private void PauseAutoHide()
+    {
+        _progressGeneration++;
+        ProgressScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+        ProgressScale.ScaleX = 1;
     }
 
     private void UpdateCountdown()

@@ -16,6 +16,12 @@
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
             <Border x:Name="AccentStrip" CornerRadius="10,0,0,10" />
+            <Rectangle x:Name="ProgressBar" Grid.Column="1" Height="3" VerticalAlignment="Bottom" Margin="0,0,10,3"
+                       RadiusX="1.5" RadiusY="1.5" Opacity="0.85" Visibility="Collapsed" RenderTransformOrigin="0,0.5">
+                <Rectangle.RenderTransform>
+                    <ScaleTransform x:Name="ProgressScale" ScaleX="1" />
+                </Rectangle.RenderTransform>
+            </Rectangle>
             <StackPanel Grid.Column="1" Margin="14,10,10,10">
                 <DockPanel LastChildFill="True">
                     <Button x:Name="CloseButton" DockPanel.Dock="Right" Content="✕" Style="{StaticResource GhostButton}"
