@@ -38,6 +38,12 @@ public sealed record AttentionRequest
 
     public IReadOnlyList<string> Options { get; init; } = [];
 
+    /// <summary>Subset of <see cref="Options"/> the agent recommends; shown with a star and highlighted.</summary>
+    public IReadOnlyList<string> Recommended { get; init; } = [];
+
+    /// <summary>Short explanation per option, keyed by option text.</summary>
+    public IReadOnlyDictionary<string, string> OptionReasons { get; init; } = new Dictionary<string, string>();
+
     public bool AllowFreeText { get; init; }
 
     public string? FreeTextPlaceholder { get; init; }

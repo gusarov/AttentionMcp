@@ -106,17 +106,42 @@ public sealed class CommandLine
         }
 
         var choices = options.TryGetValue("option", out var opts) ? opts : [];
+        var message = (Single("message") ?? "").Replace("\\n", "\n");
+        var source = Single("source") ?? "cli · " + Path.GetFileName(Environment.CurrentDirectory);
+        var timeoutSeconds = int.TryParse(Single("timeout"), out var timeout) ? timeout : 0;
+
+        if (kind == AttentionKind.Ask)
+        {
+            var reasons = (options.TryGetValue("reason", out var r) ? r : [])
+                .Select(entry => entry.Split('=', 2))
+                .ToDictionary(
+                    parts => parts.Length == 2 ? parts[0] : throw new ArgumentException("--reason must look like \"Option=why\"."),
+                    parts => parts[1]);
+
+            return new AskRequestFactory().Create(new AskSpec
+            {
+                Title = title,
+                Message = message,
+                Options = choices,
+                Recommended = options.TryGetValue("recommend", out var rec) ? rec : [],
+                OptionReasons = reasons,
+                AllowFreeText = options.ContainsKey("free-text"),
+                AutoSelectRecommended = options.ContainsKey("auto-select"),
+                DefaultOption = Single("default"),
+                TimeoutSeconds = timeoutSeconds,
+                Level = level,
+                Source = source,
+            }) with { Sound = !options.ContainsKey("silent") };
+        }
+
         return new AttentionRequest
         {
             Kind = kind,
             Title = title,
-            Message = (Single("message") ?? "").Replace("\\n", "\n"),
+            Message = message,
             Level = level,
-            Options = choices,
-            AllowFreeText = options.ContainsKey("free-text") || (kind == AttentionKind.Ask && choices.Count == 0),
-            DefaultOption = Single("default"),
-            TimeoutSeconds = int.TryParse(Single("timeout"), out var timeout) ? timeout : 0,
-            Source = Single("source") ?? "cli · " + Path.GetFileName(Environment.CurrentDirectory),
+            TimeoutSeconds = timeoutSeconds,
+            Source = source,
             Sound = !options.ContainsKey("silent"),
         };
     }
@@ -152,6 +177,7 @@ public sealed class CommandLine
         AttentionMcp.Server            run as an MCP stdio server (no arguments)
         AttentionMcp.Server notify --title T [--message M] [--level info|success|warning|urgent] [--source S] [--silent]
         AttentionMcp.Server ask    --title T [--message M] [--option A --option B ...] [--free-text]
+                                   [--recommend A] [--reason "A=why"] [--auto-select]
                                    [--default A] [--timeout SECONDS] [--level L] [--source S]
                                    prints the response JSON; exit code 0 = answered, 2 = otherwise
         AttentionMcp.Server cancel --id ID [--reason R]

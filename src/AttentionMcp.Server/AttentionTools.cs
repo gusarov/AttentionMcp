@@ -36,6 +36,20 @@ public sealed class AttentionTools
 
     private static readonly TimeSpan WaitChunk = TimeSpan.FromSeconds(20);
 
+    private static readonly AskRequestFactory AskFactory = new();
+
+    private const string OptionsDescription =
+        "Choices rendered as buttons, e.g. [\"Approve\", \"Reject\"]. Without 'recommended', the first is the primary button.";
+
+    private const string RecommendedDescription =
+        "Options you recommend (must match 'options'). Shown with a star and highlighted as primary buttons.";
+
+    private const string ReasonsDescription =
+        "Optional short reason per option, keyed by option text, e.g. {\"Approve\": \"tests are green\"}. Listed under the message.";
+
+    private const string AutoSelectDescription =
+        "When timeoutSeconds elapses, pick the first 'recommended' option (status timed_out, choice set) instead of reporting no choice.";
+
     private readonly AttentionClient _client;
 
     public AttentionTools(AttentionClient client)
@@ -81,15 +95,18 @@ public sealed class AttentionTools
         IProgress<ProgressNotificationValue> progress,
         [Description("Short question headline.")] string title,
         [Description(MessageDescription)] string message,
-        [Description("Choices rendered as buttons, e.g. [\"Approve\", \"Reject\"]. The first is the primary button.")] string[]? options = null,
+        [Description(OptionsDescription)] string[]? options = null,
+        [Description(RecommendedDescription)] string[]? recommended = null,
+        [Description(ReasonsDescription)] Dictionary<string, string>? optionReasons = null,
         [Description("Let the user type a reply. Implied when no options are given.")] bool allowFreeText = false,
-        [Description("Option reported when the request times out.")] string? defaultOption = null,
+        [Description(AutoSelectDescription)] bool autoSelectRecommended = false,
+        [Description("Option reported when the request times out. Overrides autoSelectRecommended.")] string? defaultOption = null,
         [Description("Seconds before giving up (0 = wait forever). Default 30 minutes.")] int timeoutSeconds = 1800,
         [Description("info | success | warning | urgent.")] string level = "warning",
         [Description(SourceDescription)] string? source = null,
         CancellationToken cancellationToken = default)
     {
-        var request = BuildAsk(server, title, message, options, allowFreeText, defaultOption, timeoutSeconds, level, source);
+        var request = BuildAsk(server, title, message, options, recommended, optionReasons, allowFreeText, autoSelectRecommended, defaultOption, timeoutSeconds, level, source);
         var submitted = await SubmitAsync(request, cancellationToken);
         var final = await WaitUntilResolvedAsync(submitted.RequestId, null, progress, cancellationToken);
         return ToResult(final);
@@ -103,15 +120,18 @@ public sealed class AttentionTools
         McpServer server,
         [Description("Short question headline.")] string title,
         [Description(MessageDescription)] string message,
-        [Description("Choices rendered as buttons. The first is the primary button.")] string[]? options = null,
+        [Description(OptionsDescription)] string[]? options = null,
+        [Description(RecommendedDescription)] string[]? recommended = null,
+        [Description(ReasonsDescription)] Dictionary<string, string>? optionReasons = null,
         [Description("Let the user type a reply. Implied when no options are given.")] bool allowFreeText = false,
-        [Description("Option reported when the request times out.")] string? defaultOption = null,
+        [Description(AutoSelectDescription)] bool autoSelectRecommended = false,
+        [Description("Option reported when the request times out. Overrides autoSelectRecommended.")] string? defaultOption = null,
         [Description("Seconds before giving up (0 = never). Default 2 hours.")] int timeoutSeconds = 7200,
         [Description("info | success | warning | urgent.")] string level = "warning",
         [Description(SourceDescription)] string? source = null,
         CancellationToken cancellationToken = default)
     {
-        var request = BuildAsk(server, title, message, options, allowFreeText, defaultOption, timeoutSeconds, level, source);
+        var request = BuildAsk(server, title, message, options, recommended, optionReasons, allowFreeText, autoSelectRecommended, defaultOption, timeoutSeconds, level, source);
         var submitted = await SubmitAsync(request, cancellationToken);
         return ToResult(submitted, "Call get_response with this request_id to collect the answer.");
     }
@@ -207,35 +227,36 @@ public sealed class AttentionTools
         string title,
         string message,
         string[]? options,
+        string[]? recommended,
+        Dictionary<string, string>? optionReasons,
         bool allowFreeText,
+        bool autoSelectRecommended,
         string? defaultOption,
         int timeoutSeconds,
         string level,
         string? source)
     {
-        var cleaned = (options ?? [])
-            .Where(o => !string.IsNullOrWhiteSpace(o))
-            .Select(o => o.Trim())
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToArray();
-
-        if (cleaned.Length > 8)
+        try
         {
-            throw new McpException("At most 8 options are supported.");
+            return AskFactory.Create(new AskSpec
+            {
+                Title = title,
+                Message = message,
+                Options = options,
+                Recommended = recommended,
+                OptionReasons = optionReasons,
+                AllowFreeText = allowFreeText,
+                AutoSelectRecommended = autoSelectRecommended,
+                DefaultOption = defaultOption,
+                TimeoutSeconds = timeoutSeconds,
+                Level = ParseLevel(level),
+                Source = ResolveSource(server, source),
+            });
         }
-
-        return new AttentionRequest
+        catch (ArgumentException ex)
         {
-            Kind = AttentionKind.Ask,
-            Title = title,
-            Message = message,
-            Level = ParseLevel(level),
-            Options = cleaned,
-            AllowFreeText = allowFreeText || cleaned.Length == 0,
-            DefaultOption = defaultOption,
-            TimeoutSeconds = Math.Max(0, timeoutSeconds),
-            Source = ResolveSource(server, source),
-        };
+            throw new McpException(ex.Message, ex);
+        }
     }
 
     private async Task<AttentionResponse> SubmitAsync(AttentionRequest request, CancellationToken cancellationToken) =>

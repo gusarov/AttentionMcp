@@ -156,10 +156,27 @@ public partial class PopupWindow : Window
             ReplyPlaceholder.Text = _request.FreeTextPlaceholder ?? "Type a reply and press Enter…";
         }
 
+        AddOptionReasons(accent);
+
+        var hasRecommended = _request.Recommended.Count > 0;
         for (var i = 0; i < _request.Options.Count; i++)
         {
             var option = _request.Options[i];
-            AddButton(option, primary: i == 0, () => Respond(AttentionStatus.Answered, option, ReplyText()), accent);
+            var isRecommended = _request.Recommended.Contains(option);
+            var button = AddButton(
+                isRecommended ? $"★ {option}" : option,
+                primary: hasRecommended ? isRecommended : i == 0,
+                () => Respond(AttentionStatus.Answered, option, ReplyText()),
+                accent);
+            if (isRecommended)
+            {
+                button.ToolTip = "Recommended";
+            }
+
+            if (_request.OptionReasons.TryGetValue(option, out var reason))
+            {
+                button.ToolTip = isRecommended ? $"Recommended: {reason}" : reason;
+            }
         }
 
         if (_request.AllowFreeText)
@@ -168,6 +185,31 @@ public partial class PopupWindow : Window
             send.IsEnabled = false;
             ReplyBox.TextChanged += (_, _) => send.IsEnabled = ReplyText() is not null;
         }
+    }
+
+    /// <summary>Lists options that have a reason (recommended ones starred) beneath the message body.</summary>
+    private void AddOptionReasons(Brush accent)
+    {
+        var withReasons = _request.Options.Where(_request.OptionReasons.ContainsKey).ToList();
+        if (withReasons.Count == 0)
+        {
+            return;
+        }
+
+        var foreground = (Brush)FindResource("ForegroundBrush");
+        var muted = (Brush)FindResource("MutedBrush");
+        var list = new StackPanel { Margin = new Thickness(0, 2, 0, 4) };
+        foreach (var option in withReasons)
+        {
+            var isRecommended = _request.Recommended.Contains(option);
+            var line = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12.5, Margin = new Thickness(0, 0, 0, 4) };
+            line.Inlines.Add(new System.Windows.Documents.Run(isRecommended ? "★ " : "• ") { Foreground = isRecommended ? accent : muted });
+            line.Inlines.Add(new System.Windows.Documents.Bold(new System.Windows.Documents.Run(option)) { Foreground = foreground });
+            line.Inlines.Add(new System.Windows.Documents.Run($" — {_request.OptionReasons[option]}") { Foreground = muted });
+            list.Children.Add(line);
+        }
+
+        BodyPanel.Children.Add(list);
     }
 
     private Button AddButton(string label, bool primary, Action onClick, Brush accent)
@@ -324,7 +366,7 @@ public partial class PopupWindow : Window
 
         var format = remaining.TotalHours >= 1 ? @"h\:mm\:ss" : @"m\:ss";
         CountdownText.Text = _request.DefaultOption is { } fallback
-            ? $"{remaining.ToString(format)} → “{fallback}”"
+            ? $"Auto-selects {(_request.Recommended.Contains(fallback) ? "★ " : "")}“{fallback}” in {remaining.ToString(format)}"
             : $"Expires in {remaining.ToString(format)}";
     }
 

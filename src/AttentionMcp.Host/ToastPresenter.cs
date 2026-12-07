@@ -32,10 +32,10 @@ public sealed partial class ToastPresenter
                 slots--;
             }
 
-            foreach (var option in request.Options.Take(slots))
+            foreach (var option in request.Options.OrderByDescending(request.Recommended.Contains).Take(slots))
             {
                 builder.AddButton(new ToastButton()
-                    .SetContent(option)
+                    .SetContent(request.Recommended.Contains(option) ? $"★ {option}" : option)
                     .AddArgument("action", "choice")
                     .AddArgument("choice", option));
             }
