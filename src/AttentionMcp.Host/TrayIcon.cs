@@ -1,0 +1,206 @@
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Text;
+using System.Runtime.InteropServices;
+using System.Windows.Forms;
+using System.Windows.Threading;
+using AttentionMcp.Core;
+
+namespace AttentionMcp.Host;
+
+public sealed partial class TrayIcon : IDisposable
+{
+    private readonly AttentionRequestStore _store;
+    private readonly SettingsStore _settings;
+    private readonly NotificationCoordinator _coordinator;
+    private readonly StartupRegistration _startup;
+    private readonly Dispatcher _dispatcher;
+    private readonly NotifyIcon _icon;
+    private readonly ToolStripMenuItem _header;
+    private readonly ToolStripMenuItem _doNotDisturb;
+    private readonly ToolStripMenuItem _sounds;
+    private readonly ToolStripMenuItem _toasts;
+    private readonly ToolStripMenuItem _startWithWindows;
+    private HistoryWindow? _historyWindow;
+    private IntPtr _iconHandle;
+
+    public TrayIcon(
+        AttentionRequestStore store,
+        SettingsStore settings,
+        NotificationCoordinator coordinator,
+        StartupRegistration startup,
+        Dispatcher dispatcher,
+        Action exit)
+    {
+        _store = store;
+        _settings = settings;
+        _coordinator = coordinator;
+        _startup = startup;
+        _dispatcher = dispatcher;
+
+        _header = new ToolStripMenuItem("Attention MCP") { Enabled = false };
+        _doNotDisturb = Toggle("Do not disturb (urgent only)", () => settings.Current.DoNotDisturb, v => settings.Update(s => s.DoNotDisturb = v));
+        _sounds = Toggle("Sounds", () => settings.Current.SoundEnabled, v => settings.Update(s => s.SoundEnabled = v));
+        _toasts = Toggle("Mirror to Action Center", () => settings.Current.ToastsEnabled, v => settings.Update(s => s.ToastsEnabled = v));
+        _startWithWindows = Toggle("Start with Windows", () => _startup.IsEnabled, _startup.SetEnabled);
+
+        var menu = new ContextMenuStrip();
+        menu.Items.AddRange(
+        [
+            _header,
+            new ToolStripSeparator(),
+            new ToolStripMenuItem("Show pending", null, (_, _) => _coordinator.ShowAllPending()),
+            new ToolStripMenuItem("History…", null, (_, _) => ShowHistory()),
+            new ToolStripMenuItem("Mark all notifications read", null, (_, _) =>
+                _store.ResolveAllPending(AttentionKind.Notify, AttentionStatus.Acknowledged, null, "tray")),
+            new ToolStripSeparator(),
+            _doNotDisturb,
+            _sounds,
+            _toasts,
+            _startWithWindows,
+            new ToolStripSeparator(),
+            new ToolStripMenuItem("Send test notification", null, (_, _) => SendTest()),
+            new ToolStripMenuItem("Exit", null, (_, _) => exit()),
+        ]);
+        menu.Opening += (_, _) => SyncToggles();
+
+        _icon = new NotifyIcon { ContextMenuStrip = menu, Visible = true };
+        _icon.MouseClick += (_, e) =>
+        {
+            if (e.Button == MouseButtons.Left)
+            {
+                OnPrimaryClick();
+            }
+        };
+
+        _store.Changed += OnStoreChanged;
+        _coordinator.HistoryRequested += (_, _) => ShowHistory();
+        Refresh();
+    }
+
+    public void Dispose()
+    {
+        _store.Changed -= OnStoreChanged;
+        _icon.Visible = false;
+        _icon.Dispose();
+        if (_iconHandle != IntPtr.Zero)
+        {
+            DestroyIcon(_iconHandle);
+        }
+    }
+
+    private void OnStoreChanged(object? sender, EventArgs e) => _dispatcher.BeginInvoke(Refresh);
+
+    private void OnPrimaryClick()
+    {
+        if (_store.List(pendingOnly: true).Any(r => r.Request.Kind == AttentionKind.Ask))
+        {
+            _coordinator.ShowAllPending();
+        }
+        else
+        {
+            ShowHistory();
+        }
+    }
+
+    private void ShowHistory()
+    {
+        if (_historyWindow is null)
+        {
+            _historyWindow = new HistoryWindow(_store, _coordinator, _dispatcher);
+            _historyWindow.Closed += (_, _) => _historyWindow = null;
+        }
+
+        _historyWindow.Show();
+        _historyWindow.Activate();
+    }
+
+    private void SendTest() => _store.Submit(new AttentionRequest
+    {
+        Kind = AttentionKind.Ask,
+        Title = "Test question",
+        Message = "This is a **test** from the tray menu.\n\n- Buttons answer the question\n- `Enter` sends typed text",
+        Level = AttentionLevel.Warning,
+        Options = ["Looks good", "Needs work"],
+        AllowFreeText = true,
+        TimeoutSeconds = 120,
+        DefaultOption = "Looks good",
+        Source = "tray",
+    });
+
+    private void Refresh()
+    {
+        var pending = _store.List(pendingOnly: true);
+        var asks = pending.Count(r => r.Request.Kind == AttentionKind.Ask);
+        var unread = pending.Count - asks;
+        var urgent = pending.Any(r => r.Request.Level == AttentionLevel.Urgent);
+
+        var summary = asks + unread == 0
+            ? "Nothing pending"
+            : $"{asks} awaiting decision, {unread} unread";
+        _header.Text = $"Attention MCP — {summary}";
+        var tip = $"Attention MCP\n{summary}" + (_settings.Current.DoNotDisturb ? "\nDo not disturb" : "");
+        _icon.Text = tip.Length > 127 ? tip[..127] : tip;
+
+        var color = asks > 0
+            ? urgent ? Color.FromArgb(0xF8, 0x51, 0x49) : Color.FromArgb(0xD2, 0x99, 0x22)
+            : unread > 0 ? Color.FromArgb(0x2F, 0x81, 0xF7) : Color.FromArgb(0x6E, 0x76, 0x81);
+        SetIcon(color, asks + unread, _settings.Current.DoNotDisturb);
+    }
+
+    private void SetIcon(Color color, int count, bool doNotDisturb)
+    {
+        using var bitmap = new Bitmap(32, 32);
+        using (var g = Graphics.FromImage(bitmap))
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+            using var fill = new SolidBrush(color);
+            g.FillEllipse(fill, 1, 1, 30, 30);
+
+            var label = count == 0 ? "!" : count > 9 ? "9+" : count.ToString();
+            using var font = new Font("Segoe UI", label.Length > 1 ? 13 : 17, FontStyle.Bold, GraphicsUnit.Pixel);
+            using var format = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+            g.DrawString(label, font, Brushes.White, new RectangleF(0, 1, 32, 32), format);
+
+            if (doNotDisturb)
+            {
+                using var pen = new Pen(Color.White, 3);
+                g.DrawLine(pen, 6, 26, 26, 6);
+            }
+        }
+
+        var handle = bitmap.GetHicon();
+        _icon.Icon = Icon.FromHandle(handle);
+        if (_iconHandle != IntPtr.Zero)
+        {
+            DestroyIcon(_iconHandle);
+        }
+
+        _iconHandle = handle;
+    }
+
+    private void SyncToggles()
+    {
+        _doNotDisturb.Checked = _settings.Current.DoNotDisturb;
+        _sounds.Checked = _settings.Current.SoundEnabled;
+        _toasts.Checked = _settings.Current.ToastsEnabled;
+        _startWithWindows.Checked = _startup.IsEnabled;
+    }
+
+    private ToolStripMenuItem Toggle(string text, Func<bool> get, Action<bool> set)
+    {
+        var item = new ToolStripMenuItem(text) { Checked = get() };
+        item.Click += (_, _) =>
+        {
+            set(!get());
+            item.Checked = get();
+            Refresh();
+        };
+        return item;
+    }
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool DestroyIcon(IntPtr handle);
+}

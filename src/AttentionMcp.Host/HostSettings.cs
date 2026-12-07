@@ -1,0 +1,57 @@
+using System.IO;
+using AttentionMcp.Core;
+
+namespace AttentionMcp.Host;
+
+public sealed class HostSettings
+{
+    public bool DoNotDisturb { get; set; }
+
+    public bool SoundEnabled { get; set; } = true;
+
+    public bool ToastsEnabled { get; set; } = true;
+
+    public int NotifyAutoHideSeconds { get; set; } = 12;
+
+    public int PersistentReminderSeconds { get; set; } = 45;
+}
+
+public sealed class SettingsStore
+{
+    private readonly string _path;
+    private readonly IpcSerializer _serializer;
+
+    public SettingsStore(string path, IpcSerializer serializer)
+    {
+        _path = path;
+        _serializer = serializer;
+        Current = Load();
+    }
+
+    public HostSettings Current { get; }
+
+    public void Update(Action<HostSettings> change)
+    {
+        change(Current);
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
+            File.WriteAllText(_path, _serializer.Serialize(Current));
+        }
+        catch (IOException)
+        {
+        }
+    }
+
+    private HostSettings Load()
+    {
+        try
+        {
+            return File.Exists(_path) ? _serializer.Deserialize<HostSettings>(File.ReadAllText(_path)) : new HostSettings();
+        }
+        catch (Exception ex) when (ex is IOException or System.Text.Json.JsonException or InvalidDataException)
+        {
+            return new HostSettings();
+        }
+    }
+}

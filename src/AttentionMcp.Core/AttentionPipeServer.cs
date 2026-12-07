@@ -1,0 +1,156 @@
+using System.IO.Pipes;
+
+namespace AttentionMcp.Core;
+
+/// <summary>
+/// Line-delimited JSON request/reply server over a named pipe restricted to the current user.
+/// One command per connection.
+/// </summary>
+public sealed class AttentionPipeServer : IAsyncDisposable
+{
+    private static readonly TimeSpan MaxWait = TimeSpan.FromHours(1);
+
+    private readonly AttentionEndpoint _endpoint;
+    private readonly AttentionRequestStore _store;
+    private readonly IpcSerializer _serializer;
+    private readonly CancellationTokenSource _cts = new();
+    private Task? _acceptLoop;
+
+    public AttentionPipeServer(AttentionEndpoint endpoint, AttentionRequestStore store, IpcSerializer serializer)
+    {
+        _endpoint = endpoint;
+        _store = store;
+        _serializer = serializer;
+    }
+
+    public event EventHandler? ShutdownRequested;
+
+    public void Start() => _acceptLoop = Task.Run(() => AcceptLoopAsync(_cts.Token));
+
+    public async ValueTask DisposeAsync()
+    {
+        await _cts.CancelAsync().ConfigureAwait(false);
+        if (_acceptLoop is not null)
+        {
+            await _acceptLoop.ConfigureAwait(false);
+        }
+
+        _cts.Dispose();
+    }
+
+    private async Task AcceptLoopAsync(CancellationToken cancellationToken)
+    {
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            NamedPipeServerStream pipe;
+            try
+            {
+                pipe = new NamedPipeServerStream(
+                    _endpoint.PipeName,
+                    PipeDirection.InOut,
+                    NamedPipeServerStream.MaxAllowedServerInstances,
+                    PipeTransmissionMode.Byte,
+                    PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+            }
+            catch (IOException)
+            {
+                await Task.Delay(250, cancellationToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                continue;
+            }
+
+            try
+            {
+                await pipe.WaitForConnectionAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is OperationCanceledException or IOException)
+            {
+                await pipe.DisposeAsync().ConfigureAwait(false);
+                continue;
+            }
+
+            _ = Task.Run(() => HandleConnectionAsync(pipe, cancellationToken), CancellationToken.None);
+        }
+    }
+
+    private async Task HandleConnectionAsync(NamedPipeServerStream pipe, CancellationToken cancellationToken)
+    {
+        await using (pipe.ConfigureAwait(false))
+        {
+            try
+            {
+                using var reader = new StreamReader(pipe, _serializer.Encoding, false, 4096, leaveOpen: true);
+                await using var writer = new StreamWriter(pipe, _serializer.Encoding, 4096, leaveOpen: true);
+
+                var line = await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false);
+                if (line is null)
+                {
+                    return;
+                }
+
+                IpcReply reply;
+                try
+                {
+                    reply = await DispatchAsync(_serializer.Deserialize<IpcCommand>(line), cancellationToken).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    reply = new IpcReply { Ok = false, Error = ex.Message };
+                }
+
+                await writer.WriteLineAsync(_serializer.Serialize(reply).AsMemory(), cancellationToken).ConfigureAwait(false);
+                await writer.FlushAsync(cancellationToken).ConfigureAwait(false);
+                if (OperatingSystem.IsWindows())
+                {
+                    pipe.WaitForPipeDrain();
+                }
+            }
+            catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException)
+            {
+                // Client went away or host is shutting down.
+            }
+        }
+    }
+
+    private async Task<IpcReply> DispatchAsync(IpcCommand command, CancellationToken cancellationToken)
+    {
+        switch (command.Op)
+        {
+            case IpcOperation.Ping:
+                return new IpcReply { Ok = true };
+
+            case IpcOperation.Submit:
+                var request = command.Request ?? throw new InvalidDataException("Submit requires a request.");
+                return new IpcReply { Ok = true, Response = _store.Submit(request).Response };
+
+            case IpcOperation.Wait:
+                var wait = TimeSpan.FromSeconds(Math.Clamp(command.WaitSeconds, 0, MaxWait.TotalSeconds));
+                var response = await _store.WaitAsync(RequireId(command), wait, cancellationToken).ConfigureAwait(false);
+                return Found(command, response);
+
+            case IpcOperation.Cancel:
+                var id = RequireId(command);
+                _store.TryResolve(id, AttentionStatus.Cancelled, null, command.Reason, "agent");
+                return Found(command, _store.Get(id)?.Response);
+
+            case IpcOperation.List:
+                return new IpcReply { Ok = true, Records = _store.List(command.PendingOnly) };
+
+            case IpcOperation.Shutdown:
+                ShutdownRequested?.Invoke(this, EventArgs.Empty);
+                return new IpcReply { Ok = true };
+
+            default:
+                throw new InvalidDataException($"Unknown operation '{command.Op}'.");
+        }
+    }
+
+    private static string RequireId(IpcCommand command) =>
+        string.IsNullOrWhiteSpace(command.RequestId)
+            ? throw new InvalidDataException($"{command.Op} requires a request id.")
+            : command.RequestId;
+
+    private static IpcReply Found(IpcCommand command, AttentionResponse? response) =>
+        response is null
+            ? new IpcReply { Ok = false, Error = $"Unknown request id '{command.RequestId}'." }
+            : new IpcReply { Ok = true, Response = response };
+}

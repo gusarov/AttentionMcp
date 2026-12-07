@@ -1,0 +1,59 @@
+# Attention MCP
+
+A bidirectional desktop attention channel between AI agents and you.
+Agents call MCP tools; you see an always-on-top popup, an Action Center toast, a sound, a taskbar flash and a tray badge, and your answer goes back to the agent.
+
+```
+Copilot session A ─┐  stdio   ┌─ AttentionMcp.Server.exe ─┐
+Copilot session B ─┼─────────►├─ AttentionMcp.Server.exe ─┼── named pipe (current user only) ──► AttentionMcp.Host.exe (tray)
+scripts / hooks ───┘   CLI    └─ AttentionMcp.Server.exe ─┘                                       popups · toasts · sounds · history
+```
+
+* **Server** (`AttentionMcp.Server.exe`): one per MCP client, started by the client over stdio. Starts the host on demand.
+* **Host** (`AttentionMcp.Host.exe`): a single tray process per user. It owns all UI and keeps history in `%LOCALAPPDATA%\AttentionMcp\history.json`.
+* **Core**: the request lifecycle (`AttentionRequestStore`) and a line-delimited JSON IPC over the pipe `AttentionMcp-<user>`.
+
+## MCP tools
+
+| Tool | Blocks | Purpose |
+|---|---|---|
+| `notify` | no | Report something that happened (`info`, `success`, `warning`, `urgent`). |
+| `ask` | yes | Ask for a decision with option buttons and/or a free-text reply. Sends progress notifications while it waits and cancels the popup if the agent aborts. |
+| `ask_async` | no | Same as `ask`, but returns a `requestId` immediately. |
+| `get_response` | optional | Read or wait for the answer to `ask_async` or `attract_attention`. |
+| `cancel_request` | no | Withdraw a question that is no longer needed (closes its popup and toast). |
+| `list_requests` | no | Recent or pending items. |
+| `attract_attention` | optional | Urgent popup that takes focus and repeats sound and flash until you acknowledge it. |
+
+Response `status`: `pending`, `answered`, `acknowledged`, `dismissed`, `timed_out` (reports `defaultOption` as the choice), or `cancelled`.
+`channel` tells you where the answer came from: `popup`, `toast`, `timeout`, `agent` or `host`.
+
+Messages support light markdown: `**bold**`, `*italic*`, `` `code` ``, `- bullets`, `# headings`, fenced code and links.
+
+## Surfaces and behaviour
+
+* **Popup**: stacks in the bottom-right corner, is draggable and doesn't steal focus (except for `urgent`).
+  Enter sends the reply, Shift+Enter adds a new line and Esc dismisses. Notifications auto-hide after 12 s and stay *unread* in the tray.
+* **Toast**: mirrored silently into the Action Center while the popup is visible. It shows a banner only when popups are suppressed.
+  You can answer from the toast's buttons and reply box.
+* **Sound and flash**: a Windows media sound per level. Questions flash the taskbar until you look at them.
+* **Tray**: the badge shows the pending count (grey: none, blue: unread, orange: decision needed, red: urgent).
+  The menu has Show pending, History, Mark all read, Do not disturb (urgent only), Sounds, Mirror to Action Center, Start with Windows, a test notification and Exit.
+
+## CLI (scripts and hooks)
+
+```powershell
+$a = 'C:\Dev\_tools\AttentionMcp\dist\AttentionMcp.Server.exe'
+& $a notify --title "Build done" --message "All green" --level success
+& $a ask --title "Deploy?" --message "Ship to test2?" --option Yes --option No --default No --timeout 300   # exit 0 = answered
+& $a cancel --id <id> ; & $a list --pending ; & $a ping --start ; & $a stop-host
+```
+
+## Build and install
+
+```powershell
+.\build.ps1          # tests, stops a running host, publishes Server and Host into .\dist
+```
+
+Registered in `~/.copilot/mcp-config.json` as `attention` (command `dist\AttentionMcp.Server.exe`).
+Set `ATTENTION_MCP_HOST_PATH` to use a host executable from another location.

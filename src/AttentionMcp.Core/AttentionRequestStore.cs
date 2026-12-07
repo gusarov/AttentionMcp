@@ -1,0 +1,268 @@
+namespace AttentionMcp.Core;
+
+/// <summary>
+/// Owns the lifecycle of every attention request: submission, timeout, resolution and history.
+/// Thread-safe; events are raised outside the lock on the calling thread.
+/// </summary>
+public sealed class AttentionRequestStore : IDisposable
+{
+    private readonly Lock _gate = new();
+    private readonly Dictionary<string, Entry> _entries = new(StringComparer.Ordinal);
+    private readonly List<string> _order = [];
+    private readonly TimeProvider _time;
+    private readonly int _historyLimit;
+
+    public AttentionRequestStore(TimeProvider time, int historyLimit = 500)
+    {
+        _time = time;
+        _historyLimit = historyLimit;
+    }
+
+    public event EventHandler<AttentionRecord>? Submitted;
+
+    public event EventHandler<AttentionRecord>? Resolved;
+
+    public event EventHandler? Changed;
+
+    public int PendingCount
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _entries.Values.Count(e => e.Response.Status == AttentionStatus.Pending);
+            }
+        }
+    }
+
+    public AttentionRecord Submit(AttentionRequest request)
+    {
+        var now = _time.GetUtcNow();
+        var normalized = request with
+        {
+            Id = string.IsNullOrWhiteSpace(request.Id) ? Guid.NewGuid().ToString("N")[..12] : request.Id,
+            CreatedAt = now,
+        };
+        var entry = new Entry(normalized);
+
+        AttentionRecord record;
+        lock (_gate)
+        {
+            if (_entries.ContainsKey(normalized.Id))
+            {
+                throw new InvalidOperationException($"Request '{normalized.Id}' already exists.");
+            }
+
+            _entries.Add(normalized.Id, entry);
+            _order.Add(normalized.Id);
+            TrimHistory();
+            record = entry.ToRecord();
+        }
+
+        if (normalized.TimeoutSeconds > 0)
+        {
+            entry.Timer = _time.CreateTimer(
+                _ => TryResolve(normalized.Id, AttentionStatus.TimedOut, normalized.DefaultOption, null, "timeout"),
+                null,
+                TimeSpan.FromSeconds(normalized.TimeoutSeconds),
+                Timeout.InfiniteTimeSpan);
+        }
+
+        Submitted?.Invoke(this, record);
+        Changed?.Invoke(this, EventArgs.Empty);
+        return record;
+    }
+
+    public bool TryResolve(string id, AttentionStatus status, string? choice, string? text, string channel)
+    {
+        if (status == AttentionStatus.Pending)
+        {
+            throw new ArgumentException("Cannot resolve a request to Pending.", nameof(status));
+        }
+
+        Entry? entry;
+        AttentionRecord record;
+        lock (_gate)
+        {
+            if (!_entries.TryGetValue(id, out entry) || entry.Response.Status != AttentionStatus.Pending)
+            {
+                return false;
+            }
+
+            entry.Response = entry.Response with
+            {
+                Status = status,
+                Choice = choice,
+                Text = text,
+                Channel = channel,
+                RespondedAt = _time.GetUtcNow(),
+            };
+            record = entry.ToRecord();
+        }
+
+        entry.Timer?.Dispose();
+        entry.Completion.TrySetResult(record.Response);
+        Resolved?.Invoke(this, record);
+        Changed?.Invoke(this, EventArgs.Empty);
+        return true;
+    }
+
+    /// <summary>
+    /// Waits up to <paramref name="maxWait"/> for the request to be resolved.
+    /// Returns the current response (possibly still pending), or null when the id is unknown.
+    /// </summary>
+    public async Task<AttentionResponse?> WaitAsync(string id, TimeSpan maxWait, CancellationToken cancellationToken)
+    {
+        Entry? entry;
+        lock (_gate)
+        {
+            if (!_entries.TryGetValue(id, out entry))
+            {
+                return null;
+            }
+        }
+
+        if (maxWait > TimeSpan.Zero && !entry.Completion.Task.IsCompleted)
+        {
+            try
+            {
+                await entry.Completion.Task.WaitAsync(maxWait, _time, cancellationToken).ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+            }
+        }
+
+        lock (_gate)
+        {
+            return entry.Response;
+        }
+    }
+
+    public AttentionRecord? Get(string id)
+    {
+        lock (_gate)
+        {
+            return _entries.TryGetValue(id, out var entry) ? entry.ToRecord() : null;
+        }
+    }
+
+    /// <summary>Newest first.</summary>
+    public IReadOnlyList<AttentionRecord> List(bool pendingOnly = false)
+    {
+        lock (_gate)
+        {
+            return _order
+                .Select(id => _entries[id])
+                .Where(e => !pendingOnly || e.Response.Status == AttentionStatus.Pending)
+                .Select(e => e.ToRecord())
+                .Reverse()
+                .ToList();
+        }
+    }
+
+    /// <summary>Restores history from a previous run. Asks that were left pending can no longer be answered.</summary>
+    public void Load(IEnumerable<AttentionRecord> records)
+    {
+        lock (_gate)
+        {
+            foreach (var record in records.OrderBy(r => r.Request.CreatedAt))
+            {
+                if (_entries.ContainsKey(record.Request.Id))
+                {
+                    continue;
+                }
+
+                var response = record.Response;
+                if (response.Status == AttentionStatus.Pending && record.Request.Kind == AttentionKind.Ask)
+                {
+                    response = response with
+                    {
+                        Status = AttentionStatus.Cancelled,
+                        Text = "Host restarted before an answer was given.",
+                        Channel = "host",
+                        RespondedAt = _time.GetUtcNow(),
+                    };
+                }
+
+                var entry = new Entry(record.Request) { Response = response };
+                if (response.Status != AttentionStatus.Pending)
+                {
+                    entry.Completion.TrySetResult(response);
+                }
+
+                _entries.Add(record.Request.Id, entry);
+                _order.Add(record.Request.Id);
+            }
+
+            TrimHistory();
+        }
+
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void ResolveAllPending(AttentionKind? kind, AttentionStatus status, string? text, string channel)
+    {
+        foreach (var record in List(pendingOnly: true).Where(r => kind is null || r.Request.Kind == kind))
+        {
+            TryResolve(record.Request.Id, status, null, text, channel);
+        }
+    }
+
+    public void ClearResolved()
+    {
+        lock (_gate)
+        {
+            foreach (var id in _order.Where(id => _entries[id].Response.Status != AttentionStatus.Pending).ToList())
+            {
+                _entries.Remove(id);
+                _order.Remove(id);
+            }
+        }
+
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void Dispose()
+    {
+        lock (_gate)
+        {
+            foreach (var entry in _entries.Values)
+            {
+                entry.Timer?.Dispose();
+            }
+        }
+    }
+
+    private void TrimHistory()
+    {
+        var excess = _order.Count - _historyLimit;
+        for (var i = 0; i < _order.Count && excess > 0;)
+        {
+            var id = _order[i];
+            if (_entries[id].Response.Status == AttentionStatus.Pending)
+            {
+                i++;
+                continue;
+            }
+
+            _entries.Remove(id);
+            _order.RemoveAt(i);
+            excess--;
+        }
+    }
+
+    private sealed class Entry(AttentionRequest request)
+    {
+        public AttentionRequest Request { get; } = request;
+
+        public AttentionResponse Response { get; set; } = new() { RequestId = request.Id, Status = AttentionStatus.Pending };
+
+        public TaskCompletionSource<AttentionResponse> Completion { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public ITimer? Timer { get; set; }
+
+        public AttentionRecord ToRecord() => new(Request, Response);
+    }
+}
