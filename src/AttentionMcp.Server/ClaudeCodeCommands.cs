@@ -17,6 +17,7 @@ public sealed class ClaudeCodeCommands
     private readonly AttentionClient _client;
     private readonly ClaudeCodeHook _hook = new();
     private readonly ClaudeCodeSettings _settings = new();
+    private readonly ClaudeCodeInstructions _instructions = new();
 
     public ClaudeCodeCommands(AttentionClient client)
     {
@@ -84,6 +85,16 @@ public sealed class ClaudeCodeCommands
             Console.WriteLine($"Hooks already up to date in {path}.");
         }
 
+        var memoryPath = Path.Combine(Path.GetDirectoryName(path)!, "CLAUDE.md");
+        if (options.ContainsKey("no-instructions"))
+        {
+            RemoveInstructions(memoryPath);
+        }
+        else
+        {
+            InstallInstructions(memoryPath, dryRun);
+        }
+
         if (!options.ContainsKey("no-mcp"))
         {
             await RegisterMcpServerAsync(exe, dryRun, cancellationToken);
@@ -110,6 +121,8 @@ public sealed class ClaudeCodeCommands
             }
         }
 
+        RemoveInstructions(Path.Combine(Path.GetDirectoryName(path)!, "CLAUDE.md"));
+
         if (!options.ContainsKey("no-mcp"))
         {
             var (code, output) = await RunClaudeAsync(["mcp", "remove", "--scope", "user", McpServerName], cancellationToken);
@@ -117,6 +130,43 @@ public sealed class ClaudeCodeCommands
         }
 
         return 0;
+    }
+
+    /// <summary>Keeps the usage guidance as a marked block in CLAUDE.md, so every session has it in context.</summary>
+    private void InstallInstructions(string memoryPath, bool dryRun)
+    {
+        var existing = File.Exists(memoryPath) ? File.ReadAllText(memoryPath) : "";
+        var updated = _instructions.Upsert(existing, EmbeddedInstructions());
+        if (dryRun)
+        {
+            Console.WriteLine($"Would write the attention guidance block into {memoryPath}.");
+        }
+        else if (updated != existing)
+        {
+            Save(memoryPath, updated);
+            Console.WriteLine($"Attention guidance added to {memoryPath}.");
+        }
+        else
+        {
+            Console.WriteLine($"Attention guidance already up to date in {memoryPath}.");
+        }
+    }
+
+    private void RemoveInstructions(string memoryPath)
+    {
+        if (File.Exists(memoryPath) && _instructions.Remove(File.ReadAllText(memoryPath)) is { } updated)
+        {
+            Save(memoryPath, updated);
+            Console.WriteLine($"Attention guidance removed from {memoryPath}.");
+        }
+    }
+
+    private static string EmbeddedInstructions()
+    {
+        using var stream = typeof(ClaudeCodeCommands).Assembly.GetManifestResourceStream("attention-instructions.md")
+            ?? throw new InvalidOperationException("The attention-instructions.md resource is missing from the build.");
+        using var reader = new StreamReader(stream, Encoding.UTF8);
+        return reader.ReadToEnd();
     }
 
     private async Task RegisterMcpServerAsync(string exe, bool dryRun, CancellationToken cancellationToken)
@@ -229,8 +279,11 @@ public sealed class ClaudeCodeCommands
         }
     }
 
-    /// <summary>Keeps the previous file as settings.json.attention-backup, then writes atomically.</summary>
-    private static void Save(string path, JsonObject settings)
+    /// <summary>Keeps the previous file as &lt;name&gt;.attention-backup, then writes atomically.</summary>
+    private static void Save(string path, JsonObject settings) =>
+        Save(path, settings.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + Environment.NewLine);
+
+    private static void Save(string path, string content)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         if (File.Exists(path))
@@ -239,7 +292,7 @@ public sealed class ClaudeCodeCommands
         }
 
         var temp = path + ".tmp";
-        File.WriteAllText(temp, settings.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + Environment.NewLine, new UTF8Encoding(false));
+        File.WriteAllText(temp, content, new UTF8Encoding(false));
         File.Move(temp, path, overwrite: true);
     }
 
