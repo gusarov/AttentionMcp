@@ -14,6 +14,7 @@ public partial class App : Application
     private AttentionPipeServer? _pipeServer;
     private NotificationCoordinator? _coordinator;
     private LoopGuard? _guard;
+    private string? _logPath;
     private TrayIcon? _tray;
     private DispatcherTimer? _saveTimer;
 
@@ -32,6 +33,21 @@ public partial class App : Application
 
         var dataDirectory = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AttentionMcp");
+        _logPath = Path.Combine(dataDirectory, "host.log");
+
+        // A single UI-thread exception must not take down the host and every agent waiting on it.
+        DispatcherUnhandledException += (_, args) =>
+        {
+            Log("Unhandled UI exception", args.Exception);
+            args.Handled = true;
+        };
+        TaskScheduler.UnobservedTaskException += (_, args) =>
+        {
+            Log("Unobserved task exception", args.Exception);
+            args.SetObserved();
+        };
+        AppDomain.CurrentDomain.UnhandledException += (_, args) => Log("Fatal exception", args.ExceptionObject as Exception);
+
         var serializer = new IpcSerializer();
         var settings = new SettingsStore(Path.Combine(dataDirectory, "settings.json"), serializer);
 
@@ -59,6 +75,7 @@ public partial class App : Application
 
         _pipeServer = new AttentionPipeServer(AttentionEndpoint.ForCurrentUser(), _store, serializer, _guard);
         _pipeServer.ShutdownRequested += (_, _) => Dispatcher.BeginInvoke(Shutdown);
+        _pipeServer.Faulted += (_, ex) => Log("Pipe listener error", ex);
         _pipeServer.Start();
     }
 
@@ -94,7 +111,24 @@ public partial class App : Application
         {
             _history.Save(_store.List().Reverse().ToList());
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log("Saving history failed", ex);
+        }
+    }
+
+    private void Log(string message, Exception? exception)
+    {
+        if (_logPath is null)
+        {
+            return;
+        }
+
+        try
+        {
+            File.AppendAllText(_logPath, $"{DateTimeOffset.Now:O} {message}: {exception}{Environment.NewLine}");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
         }
     }

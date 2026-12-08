@@ -54,6 +54,7 @@ public sealed class LoopGuard : IDisposable
     private readonly Lock _gate = new();
     private readonly Dictionary<string, SessionState> _sessions = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _alertSessions = new(StringComparer.Ordinal);
+    private volatile bool _disposed;
 
     public LoopGuard(AttentionRequestStore store, TimeProvider time, Func<LoopGuardSettings> settings)
     {
@@ -144,12 +145,24 @@ public sealed class LoopGuard : IDisposable
     public void Dispose()
     {
         _store.Resolved -= OnResolved;
-        ReleaseAll();
+        lock (_gate)
+        {
+            _disposed = true;
+            foreach (var state in _sessions.Values)
+            {
+                // Wakes held calls; Decide rejects them because the guard is shutting down.
+                state.ReleaseSignal.TrySetResult();
+            }
+        }
     }
 
     private GuardVerdict Decide(AttentionRequest request, bool mayHold, out Hold? hold)
     {
         hold = null;
+        if (_disposed)
+        {
+            return new GuardVerdict(false, "The attention host is shutting down.");
+        }
         var settings = _settings();
         if (!settings.Enabled || request.IsSystem)
         {

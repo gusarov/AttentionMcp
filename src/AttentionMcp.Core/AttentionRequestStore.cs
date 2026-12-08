@@ -6,6 +6,9 @@ namespace AttentionMcp.Core;
 /// </summary>
 public sealed class AttentionRequestStore : IDisposable
 {
+    /// <summary>30 days; longer timeouts exceed what timers support.</summary>
+    public const int MaxTimeoutSeconds = 30 * 24 * 60 * 60;
+
     private readonly Lock _gate = new();
     private readonly Dictionary<string, Entry> _entries = new(StringComparer.Ordinal);
     private readonly List<string> _order = [];
@@ -42,6 +45,7 @@ public sealed class AttentionRequestStore : IDisposable
         {
             Id = string.IsNullOrWhiteSpace(request.Id) ? Guid.NewGuid().ToString("N")[..12] : request.Id,
             CreatedAt = now,
+            TimeoutSeconds = Math.Clamp(request.TimeoutSeconds, 0, MaxTimeoutSeconds),
         };
         var entry = new Entry(normalized);
 

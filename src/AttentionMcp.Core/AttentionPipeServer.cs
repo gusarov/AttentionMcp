@@ -27,6 +27,9 @@ public sealed class AttentionPipeServer : IAsyncDisposable
 
     public event EventHandler? ShutdownRequested;
 
+    /// <summary>Raised for unexpected listener errors; the listener keeps running.</summary>
+    public event EventHandler<Exception>? Faulted;
+
     public void Start() => _acceptLoop = Task.Run(() => AcceptLoopAsync(_cts.Token));
 
     public async ValueTask DisposeAsync()
@@ -54,9 +57,11 @@ public sealed class AttentionPipeServer : IAsyncDisposable
                     PipeTransmissionMode.Byte,
                     PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
             }
-            catch (IOException)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                await Task.Delay(250, cancellationToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                // E.g. the name is held by another process; keep trying instead of dying silently.
+                Faulted?.Invoke(this, ex);
+                await Task.Delay(ex is IOException ? 250 : 5000, cancellationToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
                 continue;
             }
 
@@ -78,6 +83,7 @@ public sealed class AttentionPipeServer : IAsyncDisposable
     {
         await using (pipe.ConfigureAwait(false))
         {
+            using var connection = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             try
             {
                 using var reader = new StreamReader(pipe, _serializer.Encoding, false, 4096, leaveOpen: true);
@@ -89,18 +95,22 @@ public sealed class AttentionPipeServer : IAsyncDisposable
                     return;
                 }
 
+                // Clients send exactly one line, so a completed read means they disconnected;
+                // that cancels long waits and loop-guard holds for abandoned calls.
+                _ = WatchDisconnectAsync(pipe, connection);
+
                 IpcReply reply;
                 try
                 {
-                    reply = await DispatchAsync(_serializer.Deserialize<IpcCommand>(line), cancellationToken).ConfigureAwait(false);
+                    reply = await DispatchAsync(_serializer.Deserialize<IpcCommand>(line), connection.Token).ConfigureAwait(false);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     reply = new IpcReply { Ok = false, Error = ex.Message };
                 }
 
-                await writer.WriteLineAsync(_serializer.Serialize(reply).AsMemory(), cancellationToken).ConfigureAwait(false);
-                await writer.FlushAsync(cancellationToken).ConfigureAwait(false);
+                await writer.WriteLineAsync(_serializer.Serialize(reply).AsMemory(), connection.Token).ConfigureAwait(false);
+                await writer.FlushAsync(connection.Token).ConfigureAwait(false);
                 if (OperatingSystem.IsWindows())
                 {
                     pipe.WaitForPipeDrain();
@@ -110,6 +120,29 @@ public sealed class AttentionPipeServer : IAsyncDisposable
             {
                 // Client went away or host is shutting down.
             }
+            finally
+            {
+                await connection.CancelAsync().ConfigureAwait(false);
+            }
+        }
+    }
+
+    private static async Task WatchDisconnectAsync(NamedPipeServerStream pipe, CancellationTokenSource connection)
+    {
+        try
+        {
+            await pipe.ReadAsync(new byte[1], connection.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException)
+        {
+        }
+
+        try
+        {
+            await connection.CancelAsync().ConfigureAwait(false);
+        }
+        catch (ObjectDisposedException)
+        {
         }
     }
 

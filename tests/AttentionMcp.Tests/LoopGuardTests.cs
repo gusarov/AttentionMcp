@@ -72,6 +72,30 @@ public sealed class LoopGuardTests : IDisposable
     }
 
     [Fact]
+    public async Task AbandonedHeldCall_IsNotAdmittedOnRelease()
+    {
+        await AllowNotifies("s1", 5);
+        using var abandon = new CancellationTokenSource();
+        var held = _guard.CheckAsync(Notify("s1"), abandon.Token);
+
+        await abandon.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => held.WaitAsync(TestTimeout));
+        Assert.Equal(0, _guard.HeldCalls);
+    }
+
+    [Fact]
+    public async Task Dispose_RejectsHeldCalls()
+    {
+        await AllowNotifies("s1", 5);
+        var held = _guard.CheckAsync(Notify("s1"), CancellationToken.None);
+
+        _guard.Dispose();
+
+        Assert.False((await held.WaitAsync(TestTimeout)).Allowed);
+    }
+
+    [Fact]
     public async Task TooManyPendingAsks_IsRejectedImmediately_WithoutTripping()
     {
         _store.Submit(Ask("s1"));

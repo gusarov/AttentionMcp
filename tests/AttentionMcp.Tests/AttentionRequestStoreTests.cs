@@ -75,6 +75,16 @@ public sealed class AttentionRequestStoreTests
         Assert.Null(store.Get(resolved));
     }
 
+    [Fact]
+    public void Submit_ClampsHugeTimeout_SoTheTimerCanBeCreated()
+    {
+        using var store = new AttentionRequestStore(_time);
+
+        var record = store.Submit(Ask() with { TimeoutSeconds = int.MaxValue });
+
+        Assert.Equal(AttentionRequestStore.MaxTimeoutSeconds, record.Request.TimeoutSeconds);
+    }
+
     private static AttentionRequest Ask() => new()
     {
         Kind = AttentionKind.Ask,

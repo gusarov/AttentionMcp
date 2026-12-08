@@ -175,20 +175,41 @@ public sealed partial class MarkdownLiteRenderer
         }
     }
 
-    private static Hyperlink Link(string label, string url)
+    private static Inline Link(string label, string url)
     {
-        var link = new Hyperlink(new Run(label)) { Foreground = new SolidColorBrush(Color.FromRgb(0x58, 0xA6, 0xFF)) };
-        if (Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https")
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
         {
-            link.NavigateUri = uri;
-            link.RequestNavigate += (_, e) =>
-            {
-                Process.Start(new ProcessStartInfo(e.Uri.AbsoluteUri) { UseShellExecute = true });
-                e.Handled = true;
-            };
+            return new Run(label);
         }
 
-        return link;
+        var link = new Hyperlink(new Run(label))
+        {
+            Foreground = new SolidColorBrush(Color.FromRgb(0x58, 0xA6, 0xFF)),
+            NavigateUri = uri,
+            ToolTip = uri.AbsoluteUri,
+        };
+        link.RequestNavigate += (_, e) =>
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo(e.Uri.AbsoluteUri) { UseShellExecute = true });
+            }
+            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+            {
+            }
+
+            e.Handled = true;
+        };
+
+        if (string.Equals(label, url, StringComparison.Ordinal))
+        {
+            return link;
+        }
+
+        // Agent text is untrusted: always show where a labelled link really goes.
+        var span = new Span(link);
+        span.Inlines.Add(new Run($" ({uri.Host})") { Foreground = Brushes.Gray, FontSize = 11 });
+        return span;
     }
 
     [GeneratedRegex(@"^(#{1,3})\s+(.*)$")]

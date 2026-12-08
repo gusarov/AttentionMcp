@@ -5,7 +5,7 @@ namespace AttentionMcp.Server;
 /// <summary>
 /// Command-line front end for scripts and hooks, e.g.
 ///   AttentionMcp.Server.exe notify --title "Build done" --message "All green" --level success
-///   AttentionMcp.Server.exe ask --title "Deploy?" --message "Ship to test2?" --option Yes --option No --timeout 300
+///   AttentionMcp.Server.exe ask --title "Deploy?" --message "Ship to staging?" --option Yes --option No --timeout 300
 /// </summary>
 public sealed class CommandLine
 {
