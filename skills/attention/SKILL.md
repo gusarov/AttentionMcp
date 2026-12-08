@@ -18,7 +18,7 @@ Tool names depend on the client: `notify` is `attention-notify` in GitHub Copilo
   - For risky or irreversible actions, set `timeoutSeconds: 0` and wait.
   - For long waits while you can keep working, use `ask_async`, then `get_response`. Use `cancel_request` if the decision is no longer needed.
   - Act on the returned choice. On `timed_out` without a choice, or `dismissed`, take the safe default, or stop and say so.
-- **Tool permissions aren't decisions:** don't use `ask` to get permission for a tool call; the client's own permission prompt handles that (in Claude Code it also appears as a desktop popup).
+- **Tool permissions aren't decisions:** don't use `ask` to get permission for a tool call; the client's own permission prompt handles that.
 - **Blocked:** if you have been blocked for several minutes with no answer, call `attract_attention`. Use it sparingly.
 - **Rate limits:** if an attention tool returns a `rate_limited` error, stop calling attention tools for the rest of the task and report to the user in chat.
 - **Style:** keep titles under ~60 characters and messages skimmable. Light markdown works: `**bold**`, `*italic*`, `` `code` ``, `- bullets`, `# headings` and links. Always set `source` to the repo or session name.
