@@ -106,7 +106,7 @@ One command registers the MCP server and the hooks:
 .\dist\AttentionMcp.Server.exe install-claude-code
 ```
 
-It runs `claude mcp add --transport stdio --scope user attention -- <path>` (or prints that command if the `claude` CLI isn't on `PATH`) and adds three hooks to `~/.claude/settings.json` (or `%CLAUDE_CONFIG_DIR%\settings.json`). Your other hooks and settings are kept, and the previous file is saved as `settings.json.attention-backup`. Run it again after moving the repo; it replaces its own entries. Restart open Claude Code sessions afterwards.
+It runs `claude mcp add --transport stdio --scope user attention -- <path>` (or prints that command if the `claude` CLI isn't on `PATH`) It adds three hooks to `~/.claude/settings.json` (or `%CLAUDE_CONFIG_DIR%\settings.json`). It also adds the usage guidance from [attention-instructions.md](src/AttentionMcp.Server/ClaudeCode/attention-instructions.md) to `~/.claude/CLAUDE.md`, so every session knows when to notify and ask. The guidance sits between `attention-mcp:begin` / `attention-mcp:end` markers, so re-running the installer updates it in place. Your other hooks, settings and rules are kept, and each changed file is first saved as `<name>.attention-backup`. Run it again after moving the repo; it replaces its own entries. Restart open Claude Code sessions afterwards.
 
 | Hook | What you get |
 |---|---|
@@ -114,7 +114,7 @@ It runs `claude mcp add --transport stdio --scope user attention -- <path>` (or 
 | `Notification` | A notification when Claude is waiting for your input or needs an answer in a dialog. With `--no-permissions`, it also covers permission prompts. |
 | `Stop` | A "Claude finished" notification with the start of Claude's final message. |
 
-Options: `--no-permissions` (notifications only, no permission popups), `--no-stop` (no "Claude finished" notification after every turn), `--no-mcp` (hooks only), `--settings <path>` (e.g. a project's `.claude/settings.json`), `--dry-run` (print the result, change nothing). `uninstall-claude-code` removes the hooks and the MCP server registration.
+Options: `--no-permissions` (notifications only, no permission popups), `--no-stop` (no "Claude finished" notification after every turn; the guidance already asks Claude for an outcome notification), `--no-instructions` (no CLAUDE.md guidance, and removes an earlier block), `--no-mcp` (hooks only), `--settings <path>` (e.g. a project's `.claude/settings.json`), `--dry-run` (print the result, change nothing). `uninstall-claude-code` removes the hooks, the guidance block and the MCP server registration.
 
 Hook requests come from Claude Code itself, not from the model, so the loop guard doesn't count or hold them. They appear under the source `Claude Code · <folder>`. A hook never fails the Claude Code session: if the host can't be reached, it logs to stderr (visible with `claude --debug`) and exits 0.
 

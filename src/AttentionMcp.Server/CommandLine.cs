@@ -200,8 +200,8 @@ public sealed class CommandLine
         AttentionMcp.Server list   [--pending]
         AttentionMcp.Server ping   [--start]
         AttentionMcp.Server stop-host
-        AttentionMcp.Server install-claude-code [--no-permissions] [--no-stop] [--no-mcp] [--settings PATH] [--dry-run]
-                                   adds hooks to ~/.claude/settings.json and registers the MCP server with Claude Code
+        AttentionMcp.Server install-claude-code [--no-permissions] [--no-stop] [--no-instructions] [--no-mcp] [--settings PATH] [--dry-run]
+                                   adds hooks to ~/.claude/settings.json, usage guidance to ~/.claude/CLAUDE.md, and registers the MCP server with Claude Code
         AttentionMcp.Server uninstall-claude-code [--no-mcp] [--settings PATH]
         AttentionMcp.Server claude-hook   Claude Code hook handler (reads the hook JSON on stdin)
         """);
