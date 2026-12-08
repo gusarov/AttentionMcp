@@ -197,3 +197,41 @@ public sealed class ClaudeCodeSettingsTests
 
     private static JsonObject Parse(string json) => JsonNode.Parse(json)!.AsObject();
 }
+
+public sealed class ClaudeCodeInstructionsTests
+{
+    private readonly ClaudeCodeInstructions _instructions = new();
+
+    [Fact]
+    public void Upsert_AppendsTheBlock_AfterExistingRules()
+    {
+        var text = _instructions.Upsert("# Global rules\n\n- be nice\n", "# Desktop attention\n- notify");
+
+        Assert.StartsWith("# Global rules\n\n- be nice\n\n" + ClaudeCodeInstructions.BeginMarker, text);
+        Assert.EndsWith(ClaudeCodeInstructions.EndMarker + "\n", text);
+        Assert.Contains("- notify", text);
+    }
+
+    [Fact]
+    public void Upsert_ReplacesTheBlockInPlace_AndIsIdempotent()
+    {
+        var first = _instructions.Upsert("intro\n", "old guidance") + "\nmy later rule\n";
+
+        var second = _instructions.Upsert(first, "new guidance");
+
+        Assert.DoesNotContain("old guidance", second);
+        Assert.Contains("new guidance", second);
+        Assert.EndsWith("my later rule\n", second);
+        Assert.Equal(second, _instructions.Upsert(second, "new guidance"));
+    }
+
+    [Fact]
+    public void Remove_RestoresTheSurroundingText()
+    {
+        var original = "# Global rules\n\n- be nice\n";
+
+        Assert.Equal(original, _instructions.Remove(_instructions.Upsert(original, "guidance")));
+        Assert.Equal("", _instructions.Remove(_instructions.Upsert("", "guidance")));
+        Assert.Null(_instructions.Remove(original));
+    }
+}
