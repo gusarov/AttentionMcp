@@ -164,6 +164,19 @@ public sealed class ClaudeCodeSettingsTests
     }
 
     [Fact]
+    public void Install_WithoutStopNotifications_DropsAnEarlierStopHook()
+    {
+        var settings = new JsonObject();
+        _settings.Install(settings, Exe, permissionPopups: true);
+
+        Assert.True(_settings.Install(settings, Exe, permissionPopups: true, stopNotifications: false));
+
+        Assert.Null(settings["hooks"]!["Stop"]);
+        Assert.NotNull(settings["hooks"]!["Notification"]);
+        Assert.NotNull(settings["hooks"]!["PermissionRequest"]);
+    }
+
+    [Fact]
     public void Uninstall_RemovesOnlyOurHooks_AndEmptyContainers()
     {
         var settings = Parse("""

@@ -16,7 +16,7 @@ public sealed class ClaudeCodeSettings
     private const string ServerExeName = "AttentionMcp.Server";
 
     /// <summary>Installs the hooks; returns whether the document changed.</summary>
-    public bool Install(JsonObject settings, string serverExePath, bool permissionPopups)
+    public bool Install(JsonObject settings, string serverExePath, bool permissionPopups, bool stopNotifications = true)
     {
         var before = settings.ToJsonString();
         Uninstall(settings);
@@ -27,7 +27,10 @@ public sealed class ClaudeCodeSettings
 
         // With permission popups, PermissionRequest already covers permission prompts; don't announce them twice.
         Add(hooks, "Notification", permissionPopups ? "idle_prompt|elicitation_dialog" : "permission_prompt|idle_prompt|elicitation_dialog", command, 30);
-        Add(hooks, "Stop", null, command, 30);
+        if (stopNotifications)
+        {
+            Add(hooks, "Stop", null, command, 30);
+        }
         if (permissionPopups)
         {
             Add(hooks, "PermissionRequest", null, command, PermissionHookTimeoutSeconds);

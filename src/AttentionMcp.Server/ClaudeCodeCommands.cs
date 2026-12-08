@@ -65,9 +65,10 @@ public sealed class ClaudeCodeCommands
         var path = SettingsPath(options);
         var settings = Load(path);
         var permissionPopups = !options.ContainsKey("no-permissions");
+        var stopNotifications = !options.ContainsKey("no-stop");
         var dryRun = options.ContainsKey("dry-run");
 
-        var changed = _settings.Install(settings, exe, permissionPopups);
+        var changed = _settings.Install(settings, exe, permissionPopups, stopNotifications);
         if (dryRun)
         {
             Console.WriteLine($"Would write {path}:");
@@ -76,7 +77,7 @@ public sealed class ClaudeCodeCommands
         else if (changed)
         {
             Save(path, settings);
-            Console.WriteLine($"Hooks installed in {path} (Notification, Stop{(permissionPopups ? ", PermissionRequest" : "")}).");
+            Console.WriteLine($"Hooks installed in {path} ({string.Join(", ", new[] { "Notification", stopNotifications ? "Stop" : null, permissionPopups ? "PermissionRequest" : null }.OfType<string>())}).");
         }
         else
         {
