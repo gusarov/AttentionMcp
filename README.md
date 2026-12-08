@@ -106,7 +106,7 @@ One command registers the MCP server and the hooks:
 .\dist\AttentionMcp.Server.exe install-claude-code
 ```
 
-It runs `claude mcp add --transport stdio --scope user attention -- <path>` (or prints that command if the `claude` CLI isn't on `PATH`) It adds three hooks to `~/.claude/settings.json` (or `%CLAUDE_CONFIG_DIR%\settings.json`). It also adds the usage guidance from [attention-instructions.md](src/AttentionMcp.Server/ClaudeCode/attention-instructions.md) to `~/.claude/CLAUDE.md`, so every session knows when to notify and ask. The guidance sits between `attention-mcp:begin` / `attention-mcp:end` markers, so re-running the installer updates it in place. Your other hooks, settings and rules are kept, and each changed file is first saved as `<name>.attention-backup`. Run it again after moving the repo; it replaces its own entries. Restart open Claude Code sessions afterwards.
+It runs `claude mcp add --transport stdio --scope user attention -- <path>` (or prints that command if the `claude` CLI isn't on `PATH`) and adds three hooks to `~/.claude/settings.json` (or `%CLAUDE_CONFIG_DIR%\settings.json`). It also adds the usage guidance from [attention-instructions.md](src/AttentionMcp.Server/ClaudeCode/attention-instructions.md) to `~/.claude/CLAUDE.md`, so every session knows when to notify and ask. The guidance sits between `attention-mcp:begin` / `attention-mcp:end` markers, so re-running the installer updates it in place. Your other hooks, settings and rules are kept, and each changed file is first saved as `<name>.attention-backup`. Run it again after moving the repo; it replaces its own entries. Restart open Claude Code sessions afterwards.
 
 | Hook | What you get |
 |---|---|
