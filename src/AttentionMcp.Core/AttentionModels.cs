@@ -74,6 +74,12 @@ public sealed record AttentionRequest
     /// </summary>
     public string? ReplaceKey { get; init; }
 
+    /// <summary>
+    /// Dropped when the same agent sent its own notification since the previous request with this <see cref="ReplaceKey"/>,
+    /// e.g. no generic "Claude finished" after the agent already said "deployed".
+    /// </summary>
+    public bool SkipIfAgentNotified { get; init; }
+
     /// <summary>The agent and its process ancestry, so the user can jump back to the agent's window.</summary>
     public AttentionOrigin? Origin { get; init; }
 

@@ -113,7 +113,7 @@ It runs `claude mcp add --transport stdio --scope user attention -- <path>` (or 
 |---|---|
 | `PermissionRequest` | Claude Code's permission prompt also appears as a popup: **Allow**, **Always allow** (applies Claude Code's suggested rule, shown when it has one) or **Deny**. A note typed in the reply box goes back to Claude with the denial. If you dismiss the popup or don't answer within 9½ minutes, the decision stays with Claude Code's own prompt. If the hook is cancelled first, for example because you answered in Claude Code, the popup closes. |
 | `Notification` | A notification when Claude is waiting for your input or needs an answer in a dialog. With `--no-permissions`, it also covers permission prompts. |
-| `Stop` | A "Claude finished" notification with the start of Claude's final message. |
+| `Stop` | A "Claude finished" notification with the start of Claude's final message. Skipped when Claude already sent its own notification that turn, and a newer one replaces the session's last. |
 
 Options: `--no-permissions` (notifications only, no permission popups), `--no-stop` (no "Claude finished" notification after every turn; the guidance already asks Claude for an outcome notification), `--no-instructions` (no CLAUDE.md guidance, and removes an earlier block), `--no-mcp` (hooks only), `--settings <path>` (e.g. a project's `.claude/settings.json`), `--dry-run` (print the result, change nothing). `uninstall-claude-code` removes the hooks, the guidance block and the MCP server registration.
 

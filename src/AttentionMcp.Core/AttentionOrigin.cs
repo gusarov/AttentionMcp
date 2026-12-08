@@ -23,6 +23,20 @@ public sealed record AttentionOrigin
     /// The host only opens links that <see cref="SessionLinks.IsAllowed"/> accepts.
     /// </summary>
     public string? SessionLink { get; init; }
+
+    /// <summary>
+    /// Whether both requests come from the same agent session: the same desktop session link when both have one,
+    /// otherwise the same direct parent process (Claude Code starts its hooks and MCP servers itself).
+    /// </summary>
+    public bool SharesAgentWith(AttentionOrigin other)
+    {
+        if (SessionLink is not null && other.SessionLink is not null)
+        {
+            return SessionLink == other.SessionLink;
+        }
+
+        return Processes.Count > 0 && other.Processes.Count > 0 && Processes[0] == other.Processes[0];
+    }
 }
 
 /// <summary>Deep links that reopen the agent session a request came from.</summary>

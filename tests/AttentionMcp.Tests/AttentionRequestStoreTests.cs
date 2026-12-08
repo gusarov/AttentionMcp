@@ -61,6 +61,46 @@ public sealed class AttentionRequestStoreTests
     }
 
     [Fact]
+    public void FinishNotice_IsSkipped_WhenTheSameAgentNotifiedThisTurn()
+    {
+        using var store = new AttentionRequestStore(_time);
+        var claudeA = new AttentionOrigin { Processes = [new OriginProcess(100, null)] };
+        var claudeB = new AttentionOrigin { Processes = [new OriginProcess(200, null)] };
+        var finished = new AttentionRequest
+        {
+            Kind = AttentionKind.Notify, Title = "Claude finished", FromHarness = true,
+            ReplaceKey = "stop:a", SkipIfAgentNotified = true, Origin = claudeA,
+        };
+        var deployed = new AttentionRequest { Kind = AttentionKind.Notify, Title = "Deployed", Origin = claudeA };
+
+        store.Submit(deployed with { Origin = claudeB });
+        Assert.Equal(AttentionStatus.Pending, store.Submit(finished).Response.Status);
+
+        _time.Advance(TimeSpan.FromMinutes(1));
+        store.Submit(deployed);
+        _time.Advance(TimeSpan.FromSeconds(1));
+        var skipped = store.Submit(finished);
+        Assert.Equal("skipped", skipped.Response.Channel);
+        Assert.Null(store.Get(skipped.Request.Id));
+        Assert.DoesNotContain(store.List(), r => r.Request.ReplaceKey == "stop:a");
+
+        // The next turn has no notification of its own, so its finish notice shows.
+        _time.Advance(TimeSpan.FromMinutes(1));
+        Assert.Equal(AttentionStatus.Pending, store.Submit(finished).Response.Status);
+    }
+
+    [Fact]
+    public void SharesAgentWith_PrefersTheDesktopSessionLink()
+    {
+        var parent = new OriginProcess(100, null);
+        var a = new AttentionOrigin { Processes = [parent], SessionLink = "claude://code/continue?session=local_a" };
+
+        Assert.True(a.SharesAgentWith(a with { Processes = [new OriginProcess(5, null)] }));
+        Assert.False(a.SharesAgentWith(a with { SessionLink = "claude://code/continue?session=local_b" }));
+        Assert.True(a.SharesAgentWith(new AttentionOrigin { Processes = [parent] }));
+    }
+
+    [Fact]
     public void TryResolve_OnlyFirstResolutionWins()
     {
         using var store = new AttentionRequestStore(_time);
