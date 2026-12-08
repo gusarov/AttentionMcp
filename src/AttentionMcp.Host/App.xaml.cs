@@ -51,7 +51,7 @@ public partial class App : Application
         var serializer = new IpcSerializer();
         var settings = new SettingsStore(Path.Combine(dataDirectory, "settings.json"), serializer);
 
-        _store = new AttentionRequestStore(TimeProvider.System);
+        _store = new AttentionRequestStore(TimeProvider.System, automaticNotices: () => settings.Current.AutomaticNotices);
         _history = new HistoryFile(Path.Combine(dataDirectory, "history.json"), serializer);
         _store.Load(_history.Load());
 

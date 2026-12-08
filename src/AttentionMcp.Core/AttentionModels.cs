@@ -80,6 +80,12 @@ public sealed record AttentionRequest
     /// </summary>
     public bool SkipIfAgentNotified { get; init; }
 
+    /// <summary>
+    /// A harness event the model did not choose to send (e.g. every turn's end); shown only while the host's
+    /// "automatic notices" setting is on.
+    /// </summary>
+    public bool Automatic { get; init; }
+
     /// <summary>The agent and its process ancestry, so the user can jump back to the agent's window.</summary>
     public AttentionOrigin? Origin { get; init; }
 

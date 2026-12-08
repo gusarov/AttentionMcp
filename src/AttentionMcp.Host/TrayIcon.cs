@@ -20,6 +20,7 @@ public sealed partial class TrayIcon : IDisposable
     private readonly ToolStripMenuItem _doNotDisturb;
     private readonly ToolStripMenuItem _sounds;
     private readonly ToolStripMenuItem _toasts;
+    private readonly ToolStripMenuItem _automaticNotices;
     private readonly ToolStripMenuItem _startWithWindows;
     private readonly ToolStripMenuItem _loopGuard;
     private readonly ToolStripMenuItem _releaseHeld;
@@ -47,6 +48,7 @@ public sealed partial class TrayIcon : IDisposable
         _doNotDisturb = Toggle("Do not disturb (urgent only)", () => settings.Current.DoNotDisturb, v => settings.Update(s => s.DoNotDisturb = v));
         _sounds = Toggle("Sounds", () => settings.Current.SoundEnabled, v => settings.Update(s => s.SoundEnabled = v));
         _toasts = Toggle("Mirror to Action Center", () => settings.Current.ToastsEnabled, v => settings.Update(s => s.ToastsEnabled = v));
+        _automaticNotices = Toggle("Automatic notices (every turn's end, idle)", () => settings.Current.AutomaticNotices, v => settings.Update(s => s.AutomaticNotices = v));
         _startWithWindows = Toggle("Start with Windows", () => _startup.IsEnabled, _startup.SetEnabled);
         _loopGuard = Toggle("Loop guard (rate-limit agents)", () => settings.Current.LoopGuard.Enabled, v =>
         {
@@ -71,6 +73,7 @@ public sealed partial class TrayIcon : IDisposable
             _doNotDisturb,
             _sounds,
             _toasts,
+            _automaticNotices,
             _startWithWindows,
             PositionMenu(),
             new ToolStripSeparator(),
@@ -212,6 +215,7 @@ public sealed partial class TrayIcon : IDisposable
         _doNotDisturb.Checked = _settings.Current.DoNotDisturb;
         _sounds.Checked = _settings.Current.SoundEnabled;
         _toasts.Checked = _settings.Current.ToastsEnabled;
+        _automaticNotices.Checked = _settings.Current.AutomaticNotices;
         _startWithWindows.Checked = _startup.IsEnabled;
         _loopGuard.Checked = _settings.Current.LoopGuard.Enabled;
     }

@@ -52,6 +52,7 @@ public sealed class ClaudeCodeHook
             FromHarness = true,
             ReplaceKey = stop ? $"claude-code-stop:{sessionId}" : null,
             SkipIfAgentNotified = stop,
+            Automatic = eventName == "Stop" || Text(input, "notification_type") == "idle_prompt",
         };
     }
 

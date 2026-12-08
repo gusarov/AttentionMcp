@@ -20,11 +20,14 @@ public sealed class AttentionRequestStore : IDisposable
     private readonly Dictionary<string, DateTimeOffset> _turnEnds = new(StringComparer.Ordinal);
     private readonly TimeProvider _time;
     private readonly int _historyLimit;
+    private readonly Func<bool> _automaticNotices;
 
-    public AttentionRequestStore(TimeProvider time, int historyLimit = 500)
+    /// <param name="automaticNotices">Whether <see cref="AttentionRequest.Automatic"/> notices are shown; they are skipped when it returns false.</param>
+    public AttentionRequestStore(TimeProvider time, int historyLimit = 500, Func<bool>? automaticNotices = null)
     {
         _time = time;
         _historyLimit = historyLimit;
+        _automaticNotices = automaticNotices ?? (() => true);
     }
 
     public event EventHandler<AttentionRecord>? Submitted;
@@ -74,12 +77,15 @@ public sealed class AttentionRequestStore : IDisposable
                 }
             }
 
-            if (AgentAlreadyNotified(normalized, now))
+            var skipReason = normalized.Automatic && !_automaticNotices()
+                ? "Skipped: automatic notices are turned off."
+                : AgentAlreadyNotified(normalized, now) ? "Skipped: the agent already sent its own notification this turn." : null;
+            if (skipReason is not null)
             {
                 entry.Response = entry.Response with
                 {
                     Status = AttentionStatus.Cancelled,
-                    Text = "Skipped: the agent already sent its own notification this turn.",
+                    Text = skipReason,
                     Channel = "skipped",
                     RespondedAt = now,
                 };
