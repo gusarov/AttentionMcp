@@ -1,6 +1,6 @@
 ---
 name: attention
-description: Use the Attention MCP desktop channel to reach the user, who often isn't watching the chat. Use it at the end of every task that involved tool work (notify with the outcome), whenever you need the user's decision, approval or input (ask), when blocked waiting for the user (attract_attention), and when an attention tool returns rate_limited.
+description: Use the Attention MCP desktop channel to reach the user when you mean to - not on every turn. Notify when the user asked to be pinged, when long or background work they stepped away from finishes, or when something needs them; ask when you need their decision, approval or input; attract_attention when blocked; stop on rate_limited.
 ---
 
 # Desktop attention (Attention MCP)
@@ -8,7 +8,10 @@ description: Use the Attention MCP desktop channel to reach the user, who often 
 The user often doesn't watch the chat. Use the `attention` MCP server's tools to reach them on the desktop.
 Tool names depend on the client: `notify` is `attention-notify` in GitHub Copilot and `mcp__attention__notify` in Claude Code. If the tools are deferred or lazy-loaded, search for them first.
 
-- **Every task completion:** at the end of each task or turn where you did work, call `notify` with a one-line outcome. Use level `success`, `warning` if the work is partial or needs follow-up, or `urgent` on failure. Skip it only for pure chat replies with no tool work.
+- **Notify by intent, not by habit:** a notification interrupts the user, so send one only when you decide it is worth it. Nothing is sent automatically for you, and a turn ending is not by itself a reason.
+  - Do notify when the user asked to be told ("ping me when it deploys": send exactly that ping, once), when long or background work finishes that the user likely stepped away from, or when something went wrong or needs their attention.
+  - Don't notify for routine turns, quick answers, intermediate steps, or anything the user is plainly watching in the chat. One notification per outcome; don't repeat it in another form.
+  - Use level `success`, `warning` if the work is partial or needs follow-up, or `urgent` on failure.
 - **Every decision:** when you need the user's choice, approval or input, use `ask` (buttons plus optional free text) instead of asking in chat.
   - Mark your preferred option(s) with `recommended`, and give a short `optionReasons` entry for each option.
   - When proceeding with the recommendation is safe, also set `autoSelectRecommended: true` with a reasonable `timeoutSeconds`.

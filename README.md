@@ -113,9 +113,9 @@ It runs `claude mcp add --transport stdio --scope user attention -- <path>` (or 
 |---|---|
 | `PermissionRequest` | Claude Code's permission prompt also appears as a popup: **Allow**, **Always allow** (applies Claude Code's suggested rule, shown when it has one) or **Deny**. A note typed in the reply box goes back to Claude with the denial. If you dismiss the popup or don't answer within 9½ minutes, the decision stays with Claude Code's own prompt. If the hook is cancelled first, for example because you answered in Claude Code, the popup closes. |
 | `Notification` | A notification when Claude is waiting for your input or needs an answer in a dialog. With `--no-permissions`, it also covers permission prompts. |
-| `Stop` | A "Claude finished" notification with the start of Claude's final message. Skipped when Claude already sent its own notification that turn, and a newer one replaces the session's last. |
+| `Stop` | A "Claude finished" notification with the start of Claude's final message. Off unless *Automatic notices* is ticked in the tray menu (also gates the `idle_prompt` reminder); even then skipped when Claude already sent its own notification that turn, and a newer one replaces the session's last. |
 
-Options: `--no-permissions` (notifications only, no permission popups), `--no-stop` (no "Claude finished" notification after every turn; the guidance already asks Claude for an outcome notification), `--no-instructions` (no CLAUDE.md guidance, and removes an earlier block), `--no-mcp` (hooks only), `--settings <path>` (e.g. a project's `.claude/settings.json`), `--dry-run` (print the result, change nothing). `uninstall-claude-code` removes the hooks, the guidance block and the MCP server registration.
+Options: `--no-permissions` (notifications only, no permission popups), `--no-stop` (don't install the Stop hook at all; its notices are already off unless *Automatic notices* is on), `--no-instructions` (no CLAUDE.md guidance, and removes an earlier block), `--no-mcp` (hooks only), `--settings <path>` (e.g. a project's `.claude/settings.json`), `--dry-run` (print the result, change nothing). `uninstall-claude-code` removes the hooks, the guidance block and the MCP server registration.
 
 Hook requests come from Claude Code itself, not from the model, so the loop guard doesn't count or hold them. They appear under the source `Claude Code · <folder>`. A hook never fails the Claude Code session: if the host can't be reached, it logs to stderr (visible with `claude --debug`) and exits 0.
 
@@ -143,7 +143,7 @@ The server is a plain stdio MCP server with no arguments. For example:
 Agents only call these tools when told to. Use the ready-made [`skills/attention/SKILL.md`](skills/attention/SKILL.md) in one of two ways:
 
 * **As a skill** (loaded when its description matches): copy the `skills/attention` folder into `~/.claude/skills/` (Claude Code) or `~/.copilot/skills/` (GitHub Copilot CLI).
-* **Always on** (recommended, so every task ends with a notification): paste the body, without the front matter, into your global instructions, e.g. `~/.copilot/copilot-instructions.md`. For Claude Code, `install-claude-code` does this for you (see above).
+* **Always on** (recommended, so the agent knows when a notification is worth sending): paste the body, without the front matter, into your global instructions, e.g. `~/.copilot/copilot-instructions.md`. For Claude Code, `install-claude-code` does this for you (see above).
 
 ## License
 

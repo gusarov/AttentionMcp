@@ -112,6 +112,11 @@ public sealed class ClaudeCodeHookTests
         Assert.Equal(first.ReplaceKey, again.ReplaceKey);
         Assert.NotEqual(first.ReplaceKey, other.ReplaceKey);
         Assert.Null(notification.ReplaceKey);
+
+        Assert.True(first.Automatic);
+        Assert.False(notification.Automatic);
+        Assert.True(_hook.CreateRequest(Input("""{"hook_event_name":"Notification","notification_type":"idle_prompt"}"""))!.Automatic);
+        Assert.False(_hook.CreateRequest(Input("""{"hook_event_name":"Notification","notification_type":"elicitation_dialog"}"""))!.Automatic);
     }
 
     [Fact]

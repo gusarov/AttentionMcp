@@ -11,6 +11,12 @@ public sealed class HostSettings
 
     public bool ToastsEnabled { get; set; } = true;
 
+    /// <summary>
+    /// Harness notices the model didn't choose to send, such as Claude Code's "Claude finished" after every turn.
+    /// Off by default: notifications are the agent's own decision.
+    /// </summary>
+    public bool AutomaticNotices { get; set; }
+
     public int NotifyAutoHideSeconds { get; set; } = 12;
 
     public int PersistentReminderSeconds { get; set; } = 45;

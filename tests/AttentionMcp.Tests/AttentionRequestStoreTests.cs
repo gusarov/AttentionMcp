@@ -90,6 +90,26 @@ public sealed class AttentionRequestStoreTests
     }
 
     [Fact]
+    public void AutomaticNotices_AreSkipped_WhileTheSettingIsOff()
+    {
+        var enabled = false;
+        using var store = new AttentionRequestStore(_time, automaticNotices: () => enabled);
+        var shown = new List<AttentionRecord>();
+        store.Submitted += (_, r) => shown.Add(r);
+        var finished = new AttentionRequest { Kind = AttentionKind.Notify, Title = "Claude finished", Automatic = true };
+
+        var skipped = store.Submit(finished);
+        store.Submit(new AttentionRequest { Kind = AttentionKind.Notify, Title = "Deployed" });
+
+        Assert.Equal(AttentionStatus.Cancelled, skipped.Response.Status);
+        Assert.Null(store.Get(skipped.Request.Id));
+        Assert.Equal(["Deployed"], shown.Select(r => r.Request.Title));
+
+        enabled = true;
+        Assert.Equal(AttentionStatus.Pending, store.Submit(finished).Response.Status);
+    }
+
+    [Fact]
     public void SharesAgentWith_PrefersTheDesktopSessionLink()
     {
         var parent = new OriginProcess(100, null);
