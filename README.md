@@ -139,9 +139,10 @@ The server is a plain stdio MCP server with no arguments. For example:
 
 ### Make agents use it
 
-Agents only call these tools when told to. A standing rule in your custom instructions works well:
+Agents only call these tools when told to. Use the ready-made [`skills/attention/SKILL.md`](skills/attention/SKILL.md) in one of two ways:
 
-> I often don't watch the chat. At the end of each task, call `attention-notify` with a one-line outcome. When you need my decision, use `attention-ask` with `recommended` options and `optionReasons`; for safe defaults add `autoSelectRecommended` with a timeout. If an attention tool returns `rate_limited`, stop using attention tools and report in chat.
+* **As a skill** (loaded when its description matches): copy the `skills/attention` folder into `~/.claude/skills/` (Claude Code) or `~/.copilot/skills/` (GitHub Copilot CLI).
+* **Always on** (recommended, so every task ends with a notification): paste the body, without the front matter, into your global instructions, e.g. `~/.claude/CLAUDE.md` or `~/.copilot/copilot-instructions.md`.
 
 ## License
 
