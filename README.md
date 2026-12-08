@@ -7,9 +7,9 @@ A bidirectional desktop attention channel between AI agents and you, for Windows
 Agents call MCP tools; you see an always-on-top popup, an Action Center toast, a sound, a taskbar flash and a tray badge, and your answer goes back to the agent.
 
 ```
-Copilot session A ─┐  stdio   ┌─ AttentionMcp.Server.exe ─┐
-Copilot session B ─┼─────────►├─ AttentionMcp.Server.exe ─┼── named pipe (current user only) ──► AttentionMcp.Host.exe (tray)
-scripts / hooks ───┘   CLI    └─ AttentionMcp.Server.exe ─┘                                       popups · toasts · sounds · history
+Copilot / Claude ──┐  stdio   ┌─ AttentionMcp.Server.exe ─┐
+Claude Code hooks ─┼─────────►├─ AttentionMcp.Server.exe ─┼── named pipe (current user only) ──► AttentionMcp.Host.exe (tray)
+scripts ───────────┘   CLI    └─ AttentionMcp.Server.exe ─┘                                       popups · toasts · sounds · history
 ```
 
 * **Server** (`AttentionMcp.Server.exe`): one per MCP client, started by the client over stdio. Starts the host on demand.
@@ -98,7 +98,29 @@ If open MCP sessions lock the server files, they are renamed to `*.old<timestamp
 
 Set `ATTENTION_MCP_HOST_PATH` to use a host executable from another location.
 
-### Register with your MCP client
+### Claude Code
+
+One command registers the MCP server and the hooks:
+
+```powershell
+.\dist\AttentionMcp.Server.exe install-claude-code
+```
+
+It runs `claude mcp add --transport stdio --scope user attention -- <path>` (or prints that command if the `claude` CLI isn't on `PATH`) and adds three hooks to `~/.claude/settings.json` (or `%CLAUDE_CONFIG_DIR%\settings.json`). Your other hooks and settings are kept, and the previous file is saved as `settings.json.attention-backup`. Run it again after moving the repo; it replaces its own entries. Restart open Claude Code sessions afterwards.
+
+| Hook | What you get |
+|---|---|
+| `PermissionRequest` | Claude Code's permission prompt also appears as a popup: **Allow**, **Always allow** (applies Claude Code's suggested rule, shown when it has one) or **Deny**. A note typed in the reply box goes back to Claude with the denial. If you dismiss the popup or don't answer within 9½ minutes, the decision stays with Claude Code's own prompt. If the hook is cancelled first, for example because you answered in Claude Code, the popup closes. |
+| `Notification` | A notification when Claude is waiting for your input or needs an answer in a dialog. With `--no-permissions`, it also covers permission prompts. |
+| `Stop` | A "Claude finished" notification with the start of Claude's final message. |
+
+Options: `--no-permissions` (notifications only, no permission popups), `--no-mcp` (hooks only), `--settings <path>` (e.g. a project's `.claude/settings.json`), `--dry-run` (print the result, change nothing). `uninstall-claude-code` removes the hooks and the MCP server registration.
+
+Hook requests come from Claude Code itself, not from the model, so the loop guard doesn't count or hold them. They appear under the source `Claude Code · <folder>`. A hook never fails the Claude Code session: if the host can't be reached, it logs to stderr (visible with `claude --debug`) and exits 0.
+
+Once registered, the MCP tools appear in Claude Code as `mcp__attention__notify`, `mcp__attention__ask` and so on.
+
+### Register with other MCP clients
 
 The server is a plain stdio MCP server with no arguments. For example:
 

@@ -32,6 +32,10 @@ public sealed class AttentionClient
     public Task<IpcReply> WaitAsync(string requestId, int waitSeconds, CancellationToken cancellationToken) =>
         SendAsync(new IpcCommand { Op = IpcOperation.Wait, RequestId = requestId, WaitSeconds = waitSeconds }, launchIfMissing: false, cancellationToken);
 
+    /// <summary>Waits for the answer; the request is cancelled if this process goes away before then.</summary>
+    public Task<IpcReply> WaitOwnedAsync(string requestId, int waitSeconds, CancellationToken cancellationToken) =>
+        SendAsync(new IpcCommand { Op = IpcOperation.Wait, RequestId = requestId, WaitSeconds = waitSeconds, CancelOnDisconnect = true }, launchIfMissing: false, cancellationToken);
+
     public Task<IpcReply> CancelAsync(string requestId, string? reason, CancellationToken cancellationToken) =>
         SendAsync(new IpcCommand { Op = IpcOperation.Cancel, RequestId = requestId, Reason = reason }, launchIfMissing: false, cancellationToken);
 

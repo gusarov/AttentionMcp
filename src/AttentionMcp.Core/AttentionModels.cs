@@ -62,6 +62,12 @@ public sealed record AttentionRequest
     /// <summary>Raised by the host itself (loop guard); cannot be submitted, listed or cancelled by clients.</summary>
     public bool IsSystem { get; init; }
 
+    /// <summary>
+    /// Raised by an agent's harness on the user's behalf (e.g. a Claude Code permission prompt), not chosen by the model,
+    /// so the loop guard neither counts nor holds it.
+    /// </summary>
+    public bool FromHarness { get; init; }
+
     public bool Sound { get; init; } = true;
 
     public bool Popup { get; init; } = true;

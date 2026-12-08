@@ -1,3 +1,4 @@
+using System.Text;
 using AttentionMcp.Core;
 
 namespace AttentionMcp.Server;
@@ -9,7 +10,7 @@ namespace AttentionMcp.Server;
 /// </summary>
 public sealed class CommandLine
 {
-    public static readonly string[] Verbs = ["notify", "ask", "cancel", "list", "ping", "stop-host", "help", "--help", "-h"];
+    public static readonly string[] Verbs = ["notify", "ask", "cancel", "list", "ping", "stop-host", "claude-hook", "install-claude-code", "uninstall-claude-code", "help", "--help", "-h"];
 
     private readonly AttentionClient _client;
     private readonly IpcSerializer _serializer;
@@ -23,6 +24,13 @@ public sealed class CommandLine
     public async Task<int> RunAsync(string[] args, CancellationToken cancellationToken)
     {
         var verb = args[0].ToLowerInvariant();
+        if (verb == ClaudeCodeSettings.HookVerb)
+        {
+            // Hook payloads are UTF-8 regardless of the console code page.
+            using var stdin = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
+            return await new ClaudeCodeCommands(_client).RunHookAsync(stdin, Console.Out, Console.Error, cancellationToken);
+        }
+
         var options = ParseOptions(args.Skip(1).ToArray());
         try
         {
@@ -60,6 +68,12 @@ public sealed class CommandLine
                     Require(await _client.PingAsync(launchIfMissing: options.ContainsKey("start"), cancellationToken));
                     Console.WriteLine("pong");
                     return 0;
+
+                case "install-claude-code":
+                    return await new ClaudeCodeCommands(_client).InstallAsync(options, cancellationToken);
+
+                case "uninstall-claude-code":
+                    return await new ClaudeCodeCommands(_client).UninstallAsync(options, cancellationToken);
 
                 case "stop-host":
                     try
@@ -186,5 +200,9 @@ public sealed class CommandLine
         AttentionMcp.Server list   [--pending]
         AttentionMcp.Server ping   [--start]
         AttentionMcp.Server stop-host
+        AttentionMcp.Server install-claude-code [--no-permissions] [--no-mcp] [--settings PATH] [--dry-run]
+                                   adds hooks to ~/.claude/settings.json and registers the MCP server with Claude Code
+        AttentionMcp.Server uninstall-claude-code [--no-mcp] [--settings PATH]
+        AttentionMcp.Server claude-hook   Claude Code hook handler (reads the hook JSON on stdin)
         """);
 }
