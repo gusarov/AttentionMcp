@@ -43,8 +43,16 @@ public sealed class ClaudeCodeHook
         }
 
         // One "Claude finished" per session: a newer turn's replaces the last, so its auto-hide timer restarts.
-        var replaceKey = eventName == "Stop" && sessionId.Length > 0 ? $"claude-code-stop:{sessionId}" : null;
-        return request with { Source = source, Session = session, FromHarness = true, ReplaceKey = replaceKey };
+        // It stays quiet when the agent already sent its own notification that turn.
+        var stop = eventName == "Stop" && sessionId.Length > 0;
+        return request with
+        {
+            Source = source,
+            Session = session,
+            FromHarness = true,
+            ReplaceKey = stop ? $"claude-code-stop:{sessionId}" : null,
+            SkipIfAgentNotified = stop,
+        };
     }
 
     /// <summary>

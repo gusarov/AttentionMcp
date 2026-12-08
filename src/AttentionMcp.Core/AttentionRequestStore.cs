@@ -9,9 +9,15 @@ public sealed class AttentionRequestStore : IDisposable
     /// <summary>30 days; longer timeouts exceed what timers support.</summary>
     public const int MaxTimeoutSeconds = 30 * 24 * 60 * 60;
 
+    /// <summary>With no earlier turn end on record (first turn, or the host restarted), how far back an agent's notification counts.</summary>
+    public static readonly TimeSpan FirstTurnLookback = TimeSpan.FromMinutes(30);
+
     private readonly Lock _gate = new();
     private readonly Dictionary<string, Entry> _entries = new(StringComparer.Ordinal);
     private readonly List<string> _order = [];
+
+    /// <summary>When the last request with each <see cref="AttentionRequest.ReplaceKey"/> arrived, shown or skipped.</summary>
+    private readonly Dictionary<string, DateTimeOffset> _turnEnds = new(StringComparer.Ordinal);
     private readonly TimeProvider _time;
     private readonly int _historyLimit;
 
@@ -68,15 +74,36 @@ public sealed class AttentionRequestStore : IDisposable
                 }
             }
 
-            _entries.Add(normalized.Id, entry);
-            _order.Add(normalized.Id);
-            TrimHistory();
-            record = entry.ToRecord();
+            if (AgentAlreadyNotified(normalized, now))
+            {
+                entry.Response = entry.Response with
+                {
+                    Status = AttentionStatus.Cancelled,
+                    Text = "Skipped: the agent already sent its own notification this turn.",
+                    Channel = "skipped",
+                    RespondedAt = now,
+                };
+                record = entry.ToRecord();
+            }
+            else
+            {
+                _entries.Add(normalized.Id, entry);
+                _order.Add(normalized.Id);
+                TrimHistory();
+                record = entry.ToRecord();
+            }
         }
 
         foreach (var old in replaced)
         {
             Retire(old, normalized.Id);
+        }
+
+        if (record.Response.Status != AttentionStatus.Pending)
+        {
+            entry.Completion.TrySetResult(record.Response);
+            Changed?.Invoke(this, EventArgs.Empty);
+            return record;
         }
 
         if (normalized.TimeoutSeconds > 0)
@@ -252,6 +279,26 @@ public sealed class AttentionRequestStore : IDisposable
                 entry.Timer?.Dispose();
             }
         }
+    }
+
+    /// <summary>
+    /// For a <see cref="AttentionRequest.SkipIfAgentNotified"/> request: whether the same agent sent its own notification
+    /// since the previous request with this key (the previous turn's end). Records this request as the new turn end.
+    /// </summary>
+    private bool AgentAlreadyNotified(AttentionRequest request, DateTimeOffset now)
+    {
+        if (!request.SkipIfAgentNotified || string.IsNullOrEmpty(request.ReplaceKey) || request.Origin is not { } origin)
+        {
+            return false;
+        }
+
+        var since = _turnEnds.TryGetValue(request.ReplaceKey, out var previous) ? previous : now - FirstTurnLookback;
+        _turnEnds[request.ReplaceKey] = now;
+
+        return _entries.Values.Any(e =>
+            e.Request is { Kind: AttentionKind.Notify, FromHarness: false, IsSystem: false, Origin: { } other }
+            && e.Request.CreatedAt > since
+            && origin.SharesAgentWith(other));
     }
 
     /// <summary>Closes a request that a newer one with the same key replaced; its waiters see it cancelled.</summary>
