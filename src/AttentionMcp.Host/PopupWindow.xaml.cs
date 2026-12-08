@@ -16,6 +16,7 @@ public partial class PopupWindow : Window
     private readonly HostSettings _settings;
     private readonly AttentionSounds _sounds;
     private readonly WindowFlasher _flasher;
+    private readonly AgentWindowActivator _activator;
     private readonly DispatcherTimer _ticker = new() { Interval = TimeSpan.FromSeconds(1) };
     private DateTimeOffset _lastReminder = DateTimeOffset.UtcNow;
     private TimeSpan? _autoHide;
@@ -27,13 +28,15 @@ public partial class PopupWindow : Window
         HostSettings settings,
         MarkdownLiteRenderer renderer,
         AttentionSounds sounds,
-        WindowFlasher flasher)
+        WindowFlasher flasher,
+        AgentWindowActivator activator)
     {
         InitializeComponent();
         _request = request;
         _settings = settings;
         _sounds = sounds;
         _flasher = flasher;
+        _activator = activator;
 
         var accent = new SolidColorBrush(AccentColor(request.Level));
         Title = request.Title;
@@ -143,6 +146,7 @@ public partial class PopupWindow : Window
 
     private void BuildActions(Brush accent)
     {
+        AddOpenButton(accent);
         if (_request.Kind == AttentionKind.Notify)
         {
             CloseButton.ToolTip = "Mark as read";
@@ -185,6 +189,32 @@ public partial class PopupWindow : Window
             send.IsEnabled = false;
             ReplyBox.TextChanged += (_, _) => send.IsEnabled = ReplyText() is not null;
         }
+    }
+
+    /// <summary>
+    /// "Open" switches to the agent's window. A notification counts as read; a question stays open so it can still be answered here.
+    /// </summary>
+    private void AddOpenButton(Brush accent)
+    {
+        if (!_activator.CanActivate(_request))
+        {
+            return;
+        }
+
+        Button? open = null;
+        open = AddButton("Open", primary: false, () =>
+        {
+            if (!_activator.TryActivate(_request))
+            {
+                open!.Content = "Window closed";
+                open.IsEnabled = false;
+            }
+            else if (_request.Kind == AttentionKind.Notify)
+            {
+                Respond(AttentionStatus.Acknowledged, null, null);
+            }
+        }, accent);
+        open.ToolTip = $"Switch to {(_request.Origin!.Agent is { Length: > 0 } agent ? agent : "the agent")}";
     }
 
     /// <summary>Lists options that have a reason (recommended ones starred) beneath the message body.</summary>

@@ -38,6 +38,8 @@ public sealed class AttentionTools
 
     private static readonly AskRequestFactory AskFactory = new();
 
+    private static readonly OriginProvider Origins = new();
+
     private const string OptionsDescription =
         "Choices rendered as buttons, e.g. [\"Approve\", \"Reject\"]. Without 'recommended', the first is the primary button.";
 
@@ -78,6 +80,7 @@ public sealed class AttentionTools
             Level = ParseLevel(level),
             Source = ResolveSource(server, source),
             Session = SessionKey(server),
+            Origin = Origins.For(server.ClientInfo?.Name ?? "agent"),
             Sound = sound,
         };
 
@@ -210,6 +213,7 @@ public sealed class AttentionTools
             FreeTextPlaceholder = "Optional message back…",
             Source = ResolveSource(server, source),
             Session = SessionKey(server),
+            Origin = Origins.For(server.ClientInfo?.Name ?? "agent"),
             Persistent = true,
         };
 
@@ -254,7 +258,7 @@ public sealed class AttentionTools
                 Level = ParseLevel(level),
                 Source = ResolveSource(server, source),
                 Session = SessionKey(server),
-            });
+            }) with { Origin = Origins.For(server.ClientInfo?.Name ?? "agent") };
         }
         catch (ArgumentException ex)
         {

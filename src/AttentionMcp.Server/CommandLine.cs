@@ -146,7 +146,7 @@ public sealed class CommandLine
                 Level = level,
                 Source = source,
                 Session = "cli · " + Path.GetFileName(Environment.CurrentDirectory),
-            }) with { Sound = !options.ContainsKey("silent") };
+            }) with { Sound = !options.ContainsKey("silent"), Origin = new OriginProvider().For("terminal") };
         }
 
         return new AttentionRequest
@@ -159,6 +159,7 @@ public sealed class CommandLine
             Source = source,
             Session = "cli · " + Path.GetFileName(Environment.CurrentDirectory),
             Sound = !options.ContainsKey("silent"),
+            Origin = new OriginProvider().For("terminal"),
         };
     }
 

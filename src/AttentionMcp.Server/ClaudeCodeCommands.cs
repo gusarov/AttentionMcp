@@ -32,10 +32,12 @@ public sealed class ClaudeCodeCommands
     {
         var json = await stdin.ReadToEndAsync(cancellationToken);
         using var document = ParseOrNull(json, stderr);
-        if (document is null || _hook.CreateRequest(document.RootElement) is not { } request)
+        if (document is null || _hook.CreateRequest(document.RootElement) is not { } created)
         {
             return 0;
         }
+
+        var request = created with { Origin = new OriginProvider().For("Claude Code") };
 
         try
         {

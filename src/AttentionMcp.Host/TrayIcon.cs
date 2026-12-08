@@ -72,6 +72,7 @@ public sealed partial class TrayIcon : IDisposable
             _sounds,
             _toasts,
             _startWithWindows,
+            PositionMenu(),
             new ToolStripSeparator(),
             _loopGuard,
             _releaseHeld,
@@ -213,6 +214,29 @@ public sealed partial class TrayIcon : IDisposable
         _toasts.Checked = _settings.Current.ToastsEnabled;
         _startWithWindows.Checked = _startup.IsEnabled;
         _loopGuard.Checked = _settings.Current.LoopGuard.Enabled;
+    }
+
+    private ToolStripMenuItem PositionMenu()
+    {
+        var menu = new ToolStripMenuItem("Popup position");
+        foreach (var (position, label) in new[]
+        {
+            (PopupPosition.BottomRight, "Bottom right"),
+            (PopupPosition.RightCenter, "Right center"),
+            (PopupPosition.TopRight, "Top right"),
+        })
+        {
+            var item = new ToolStripMenuItem(label);
+            item.Click += (_, _) =>
+            {
+                _settings.Update(s => s.PopupPosition = position);
+                _dispatcher.BeginInvoke(_coordinator.Relayout);
+            };
+            menu.DropDownItems.Add(item);
+            menu.DropDownOpening += (_, _) => item.Checked = _settings.Current.PopupPosition == position;
+        }
+
+        return menu;
     }
 
     private ToolStripMenuItem Toggle(string text, Func<bool> get, Action<bool> set)
