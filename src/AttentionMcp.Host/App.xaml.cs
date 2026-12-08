@@ -13,6 +13,7 @@ public partial class App : Application
     private HistoryFile? _history;
     private AttentionPipeServer? _pipeServer;
     private NotificationCoordinator? _coordinator;
+    private LoopGuard? _guard;
     private TrayIcon? _tray;
     private DispatcherTimer? _saveTimer;
 
@@ -53,9 +54,10 @@ public partial class App : Application
         _coordinator = new NotificationCoordinator(_store, settings, Dispatcher);
         ToastNotificationManagerCompat.OnActivated += _coordinator.OnToastActivated;
 
-        _tray = new TrayIcon(_store, settings, _coordinator, new StartupRegistration(), Dispatcher, Shutdown);
+        _guard = new LoopGuard(_store, TimeProvider.System, () => settings.Current.LoopGuard);
+        _tray = new TrayIcon(_store, settings, _coordinator, _guard, new StartupRegistration(), Dispatcher, Shutdown);
 
-        _pipeServer = new AttentionPipeServer(AttentionEndpoint.ForCurrentUser(), _store, serializer);
+        _pipeServer = new AttentionPipeServer(AttentionEndpoint.ForCurrentUser(), _store, serializer, _guard);
         _pipeServer.ShutdownRequested += (_, _) => Dispatcher.BeginInvoke(Shutdown);
         _pipeServer.Start();
     }
@@ -64,7 +66,8 @@ public partial class App : Application
     {
         if (_store is not null)
         {
-            // Unblock agents waiting on an answer before the pipe goes away.
+            // Unblock agents waiting on an answer or held by the loop guard before the pipe goes away.
+            _guard?.Dispose();
             _store.ResolveAllPending(AttentionKind.Ask, AttentionStatus.Cancelled, "The attention host exited.", "host");
             Thread.Sleep(300);
         }

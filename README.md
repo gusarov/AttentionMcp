@@ -35,6 +35,28 @@ Response `status`: `pending`, `answered`, `acknowledged`, `dismissed`, `timed_ou
 * `autoSelectRecommended: true` with `timeoutSeconds > 0` picks the first recommended option when time runs out. The result is `timed_out` with `choice` set, and the popup shows "Auto-selects ★ … in m:ss". An explicit `defaultOption` takes precedence.
 * With `timeoutSeconds: 0`, it waits until you answer.
 
+## Loop guard
+
+The host rate-limits each MCP session separately. The session key is the client name, folder and server process id, which the agent can't change. The guard stops a runaway agent loop from flooding you:
+
+| Limit (per session) | Default | On breach |
+|---|---|---|
+| `notify` | 5 per minute, 30 per hour | trip |
+| `ask` / `ask_async` | 5 per 10 min | trip |
+| unanswered questions | 2 at once | the call is rejected right away (a soft limit, not a trip) |
+| `attract_attention` | 1 per 10 min | trip |
+| questions you dismiss in a row | 3 | trip |
+
+**What a trip does:**
+- The session is muted for 15 min. A second trip mutes it for 60 min, and a third blocks it until the session restarts.
+- One red **Loop guard** popup appears, showing the reason and the session's recent calls. Its buttons are **★ Keep muted**, **Release** and **Block session**.
+- Every further call from that session is **held** for up to 5 min, which slows the agent's loop. It then fails with `rate_limited: … Stop calling attention tools and report to the user in chat instead.`
+- **Release** lets the held calls through right away and lifts the limits for 10 min. The tray menu also has **Release all held sessions** and a **Loop guard** on/off toggle.
+
+At most 4 popups are visible at once. Anything beyond that waits behind a "+N more waiting" card and appears as you clear the visible ones. Loop guard alerts always show.
+
+All limits are in `%LOCALAPPDATA%\AttentionMcp\settings.json` under `loopGuard`, and `maxVisiblePopups` sets the popup cap.
+
 Messages support light markdown: `**bold**`, `*italic*`, `` `code` ``, `- bullets`, `# headings`, fenced code and links.
 
 ## Surfaces and behaviour

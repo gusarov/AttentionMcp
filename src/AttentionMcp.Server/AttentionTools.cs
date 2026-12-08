@@ -77,6 +77,7 @@ public sealed class AttentionTools
             Message = message,
             Level = ParseLevel(level),
             Source = ResolveSource(server, source),
+            Session = SessionKey(server),
             Sound = sound,
         };
 
@@ -208,6 +209,7 @@ public sealed class AttentionTools
             AllowFreeText = true,
             FreeTextPlaceholder = "Optional message back…",
             Source = ResolveSource(server, source),
+            Session = SessionKey(server),
             Persistent = true,
         };
 
@@ -251,6 +253,7 @@ public sealed class AttentionTools
                 TimeoutSeconds = timeoutSeconds,
                 Level = ParseLevel(level),
                 Source = ResolveSource(server, source),
+                Session = SessionKey(server),
             });
         }
         catch (ArgumentException ex)
@@ -324,6 +327,10 @@ public sealed class AttentionTools
         Enum.TryParse<AttentionLevel>(level, ignoreCase: true, out var parsed) && Enum.IsDefined(parsed)
             ? parsed
             : throw new McpException($"Unknown level '{level}'. Use info, success, warning or urgent.");
+
+    /// <summary>Identifies this MCP connection for the loop guard; unlike source it is not agent-controlled.</summary>
+    private static string SessionKey(McpServer server) =>
+        $"{server.ClientInfo?.Name ?? "agent"} · {Path.GetFileName(Environment.CurrentDirectory.TrimEnd(Path.DirectorySeparatorChar))} · pid {Environment.ProcessId}";
 
     private static string ResolveSource(McpServer server, string? source)
     {

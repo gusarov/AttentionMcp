@@ -131,6 +131,7 @@ public sealed class CommandLine
                 TimeoutSeconds = timeoutSeconds,
                 Level = level,
                 Source = source,
+                Session = "cli · " + Path.GetFileName(Environment.CurrentDirectory),
             }) with { Sound = !options.ContainsKey("silent") };
         }
 
@@ -142,6 +143,7 @@ public sealed class CommandLine
             Level = level,
             TimeoutSeconds = timeoutSeconds,
             Source = source,
+            Session = "cli · " + Path.GetFileName(Environment.CurrentDirectory),
             Sound = !options.ContainsKey("silent"),
         };
     }

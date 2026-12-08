@@ -13,14 +13,16 @@ public sealed class AttentionPipeServer : IAsyncDisposable
     private readonly AttentionEndpoint _endpoint;
     private readonly AttentionRequestStore _store;
     private readonly IpcSerializer _serializer;
+    private readonly LoopGuard? _guard;
     private readonly CancellationTokenSource _cts = new();
     private Task? _acceptLoop;
 
-    public AttentionPipeServer(AttentionEndpoint endpoint, AttentionRequestStore store, IpcSerializer serializer)
+    public AttentionPipeServer(AttentionEndpoint endpoint, AttentionRequestStore store, IpcSerializer serializer, LoopGuard? guard = null)
     {
         _endpoint = endpoint;
         _store = store;
         _serializer = serializer;
+        _guard = guard;
     }
 
     public event EventHandler? ShutdownRequested;
@@ -119,8 +121,11 @@ public sealed class AttentionPipeServer : IAsyncDisposable
                 return new IpcReply { Ok = true };
 
             case IpcOperation.Submit:
-                var request = command.Request ?? throw new InvalidDataException("Submit requires a request.");
-                return new IpcReply { Ok = true, Response = _store.Submit(request).Response };
+                var request = (command.Request ?? throw new InvalidDataException("Submit requires a request.")) with { IsSystem = false };
+                var verdict = _guard is null ? GuardVerdict.Allow : await _guard.CheckAsync(request, cancellationToken).ConfigureAwait(false);
+                return verdict.Allowed
+                    ? new IpcReply { Ok = true, Response = _store.Submit(request).Response }
+                    : new IpcReply { Ok = false, Error = verdict.Error, Code = "rate_limited" };
 
             case IpcOperation.Wait:
                 var wait = TimeSpan.FromSeconds(Math.Clamp(command.WaitSeconds, 0, MaxWait.TotalSeconds));
@@ -129,11 +134,16 @@ public sealed class AttentionPipeServer : IAsyncDisposable
 
             case IpcOperation.Cancel:
                 var id = RequireId(command);
+                if (_store.Get(id)?.Request.IsSystem == true)
+                {
+                    return new IpcReply { Ok = false, Error = $"Request '{id}' belongs to the host and cannot be cancelled." };
+                }
+
                 _store.TryResolve(id, AttentionStatus.Cancelled, null, command.Reason, "agent");
                 return Found(command, _store.Get(id)?.Response);
 
             case IpcOperation.List:
-                return new IpcReply { Ok = true, Records = _store.List(command.PendingOnly) };
+                return new IpcReply { Ok = true, Records = _store.List(command.PendingOnly).Where(r => !r.Request.IsSystem).ToList() };
 
             case IpcOperation.Shutdown:
                 ShutdownRequested?.Invoke(this, EventArgs.Empty);

@@ -23,6 +23,8 @@ public sealed record AskSpec
     public AttentionLevel Level { get; init; } = AttentionLevel.Warning;
 
     public string Source { get; init; } = "";
+
+    public string Session { get; init; } = "";
 }
 
 /// <summary>Validates and normalizes ask requests coming from MCP tools and the CLI.</summary>
@@ -86,6 +88,7 @@ public sealed class AskRequestFactory
             DefaultOption = defaultOption,
             TimeoutSeconds = Math.Max(0, spec.TimeoutSeconds),
             Source = spec.Source,
+            Session = spec.Session,
         };
     }
 

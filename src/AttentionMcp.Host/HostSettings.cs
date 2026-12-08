@@ -14,6 +14,11 @@ public sealed class HostSettings
     public int NotifyAutoHideSeconds { get; set; } = 12;
 
     public int PersistentReminderSeconds { get; set; } = 45;
+
+    /// <summary>Further popups wait behind a "+N more" card; loop guard alerts always show.</summary>
+    public int MaxVisiblePopups { get; set; } = 4;
+
+    public LoopGuardSettings LoopGuard { get; set; } = new();
 }
 
 public sealed class SettingsStore

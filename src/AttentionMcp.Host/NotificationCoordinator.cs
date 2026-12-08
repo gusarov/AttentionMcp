@@ -11,11 +11,13 @@ public sealed class NotificationCoordinator : IDisposable
     private readonly SettingsStore _settings;
     private readonly Dispatcher _dispatcher;
     private readonly Dictionary<string, PopupWindow> _popups = new(StringComparer.Ordinal);
+    private readonly List<string> _deferred = [];
     private readonly PopupStack _stack = new();
     private readonly ToastPresenter _toasts = new();
     private readonly AttentionSounds _sounds = new();
     private readonly WindowFlasher _flasher = new();
     private readonly MarkdownLiteRenderer _renderer = new();
+    private OverflowCard? _overflowCard;
 
     public NotificationCoordinator(AttentionRequestStore store, SettingsStore settings, Dispatcher dispatcher)
     {
@@ -28,12 +30,20 @@ public sealed class NotificationCoordinator : IDisposable
 
     public event EventHandler? HistoryRequested;
 
+    private int MaxVisible => Math.Max(1, _settings.Current.MaxVisiblePopups);
+
+    /// <summary>Shows the popup regardless of the visible cap (explicit user action).</summary>
     public void ShowPopup(string requestId, bool activate)
     {
         var record = _store.Get(requestId);
         if (record is null || record.Response.Status != AttentionStatus.Pending)
         {
             return;
+        }
+
+        if (_deferred.Remove(requestId))
+        {
+            UpdateOverflowCard();
         }
 
         if (_popups.TryGetValue(requestId, out var existing))
@@ -45,7 +55,11 @@ public sealed class NotificationCoordinator : IDisposable
         var popup = new PopupWindow(record.Request, _settings.Current, _renderer, _sounds, _flasher);
         popup.Responded += (_, response) =>
             _store.TryResolve(requestId, response.Status, response.Choice, response.Text, "popup");
-        popup.Closed += (_, _) => _popups.Remove(requestId);
+        popup.Closed += (_, _) =>
+        {
+            _popups.Remove(requestId);
+            _dispatcher.BeginInvoke(PromoteDeferred);
+        };
         _popups[requestId] = popup;
         _stack.Add(popup);
         popup.Show();
@@ -62,7 +76,7 @@ public sealed class NotificationCoordinator : IDisposable
     {
         foreach (var record in _store.List(pendingOnly: true).Reverse())
         {
-            ShowPopup(record.Request.Id, activate: false);
+            ShowOrDefer(record.Request, activate: false);
         }
     }
 
@@ -110,6 +124,64 @@ public sealed class NotificationCoordinator : IDisposable
         _store.Resolved -= OnResolved;
     }
 
+    private bool ShowOrDefer(AttentionRequest request, bool activate)
+    {
+        if (!_popups.ContainsKey(request.Id) && !request.IsSystem && _popups.Count >= MaxVisible)
+        {
+            if (!_deferred.Contains(request.Id))
+            {
+                _deferred.Add(request.Id);
+            }
+
+            UpdateOverflowCard();
+            return false;
+        }
+
+        ShowPopup(request.Id, activate);
+        return true;
+    }
+
+    private void PromoteDeferred()
+    {
+        _deferred.RemoveAll(id => _store.Get(id)?.Response.Status != AttentionStatus.Pending);
+        while (_deferred.Count > 0 && _popups.Count < MaxVisible)
+        {
+            var id = _deferred[0];
+            _deferred.RemoveAt(0);
+            ShowPopup(id, activate: false);
+        }
+
+        UpdateOverflowCard();
+    }
+
+    private void UpdateOverflowCard()
+    {
+        if (_deferred.Count == 0)
+        {
+            _overflowCard?.Close();
+            _overflowCard = null;
+            return;
+        }
+
+        if (_overflowCard is null)
+        {
+            var card = new OverflowCard(() => HistoryRequested?.Invoke(this, EventArgs.Empty));
+            card.Closed += (_, _) =>
+            {
+                if (_overflowCard == card)
+                {
+                    _overflowCard = null;
+                }
+            };
+            _overflowCard = card;
+            _stack.Add(card);
+            card.Show();
+        }
+
+        _overflowCard.SetCount(_deferred.Count);
+        _stack.Layout();
+    }
+
     private void OnSubmitted(object? sender, AttentionRecord record) => _dispatcher.BeginInvoke(() => Present(record.Request));
 
     private void OnResolved(object? sender, AttentionRecord record) => _dispatcher.BeginInvoke(() =>
@@ -117,6 +189,11 @@ public sealed class NotificationCoordinator : IDisposable
         if (_popups.Remove(record.Request.Id, out var popup))
         {
             popup.CloseFromHost();
+        }
+
+        if (_deferred.Remove(record.Request.Id))
+        {
+            UpdateOverflowCard();
         }
 
         _toasts.Remove(record.Request.Id);
@@ -132,20 +209,16 @@ public sealed class NotificationCoordinator : IDisposable
         var settings = _settings.Current;
         var urgent = request.Level == AttentionLevel.Urgent;
         var quiet = settings.DoNotDisturb && !urgent;
-        var popupShown = request.Popup && !quiet;
-
-        if (popupShown)
-        {
-            ShowPopup(request.Id, activate: urgent);
-        }
+        var popupWanted = request.Popup && !quiet;
+        var popupShown = popupWanted && ShowOrDefer(request, activate: urgent);
 
         if (request.Toast && settings.ToastsEnabled)
         {
-            // With a popup on screen the toast goes straight to the Action Center without a banner.
-            _toasts.Show(request, suppressBanner: popupShown);
+            // With a popup on screen (or queued behind the overflow card) the toast goes straight to the Action Center.
+            _toasts.Show(request, suppressBanner: popupWanted);
         }
 
-        if (request.Sound && settings.SoundEnabled && !quiet)
+        if (request.Sound && settings.SoundEnabled && !quiet && (popupShown || !popupWanted))
         {
             _sounds.Play(request.Level);
         }

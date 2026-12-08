@@ -27,7 +27,9 @@ builder.Services
         o.ServerInstructions =
             "Desktop attention channel to the human user. Use 'notify' to report noteworthy events, " +
             "'ask' / 'ask_async' when you need a decision, and 'attract_attention' only when you are blocked " +
-            "and the user appears to be away. Keep titles short and messages skimmable.";
+            "and the user appears to be away. Keep titles short and messages skimmable. " +
+            "Calls are rate-limited per session by a loop guard: a misbehaving session's calls are held (slowed down) " +
+            "and then fail with 'rate_limited'. On that error, stop calling attention tools and report in chat.";
     })
     .WithStdioServerTransport()
     .WithTools<AttentionTools>();

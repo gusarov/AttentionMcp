@@ -21,6 +21,9 @@ public sealed partial class TrayIcon : IDisposable
     private readonly ToolStripMenuItem _sounds;
     private readonly ToolStripMenuItem _toasts;
     private readonly ToolStripMenuItem _startWithWindows;
+    private readonly ToolStripMenuItem _loopGuard;
+    private readonly ToolStripMenuItem _releaseHeld;
+    private readonly LoopGuard _guard;
     private HistoryWindow? _historyWindow;
     private IntPtr _iconHandle;
 
@@ -28,6 +31,7 @@ public sealed partial class TrayIcon : IDisposable
         AttentionRequestStore store,
         SettingsStore settings,
         NotificationCoordinator coordinator,
+        LoopGuard guard,
         StartupRegistration startup,
         Dispatcher dispatcher,
         Action exit)
@@ -36,6 +40,7 @@ public sealed partial class TrayIcon : IDisposable
         _settings = settings;
         _coordinator = coordinator;
         _startup = startup;
+        _guard = guard;
         _dispatcher = dispatcher;
 
         _header = new ToolStripMenuItem("Attention MCP") { Enabled = false };
@@ -43,6 +48,15 @@ public sealed partial class TrayIcon : IDisposable
         _sounds = Toggle("Sounds", () => settings.Current.SoundEnabled, v => settings.Update(s => s.SoundEnabled = v));
         _toasts = Toggle("Mirror to Action Center", () => settings.Current.ToastsEnabled, v => settings.Update(s => s.ToastsEnabled = v));
         _startWithWindows = Toggle("Start with Windows", () => _startup.IsEnabled, _startup.SetEnabled);
+        _loopGuard = Toggle("Loop guard (rate-limit agents)", () => settings.Current.LoopGuard.Enabled, v =>
+        {
+            settings.Update(s => s.LoopGuard.Enabled = v);
+            if (!v)
+            {
+                _guard.ReleaseAll();
+            }
+        });
+        _releaseHeld = new ToolStripMenuItem("Release all held sessions", null, (_, _) => _guard.ReleaseAll());
 
         var menu = new ContextMenuStrip();
         menu.Items.AddRange(
@@ -59,6 +73,9 @@ public sealed partial class TrayIcon : IDisposable
             _toasts,
             _startWithWindows,
             new ToolStripSeparator(),
+            _loopGuard,
+            _releaseHeld,
+            new ToolStripSeparator(),
             new ToolStripMenuItem("Send test notification", null, (_, _) => SendTest()),
             new ToolStripMenuItem("Exit", null, (_, _) => exit()),
         ]);
@@ -74,6 +91,7 @@ public sealed partial class TrayIcon : IDisposable
         };
 
         _store.Changed += OnStoreChanged;
+        _guard.Changed += OnStoreChanged;
         _coordinator.HistoryRequested += (_, _) => ShowHistory();
         Refresh();
     }
@@ -81,6 +99,7 @@ public sealed partial class TrayIcon : IDisposable
     public void Dispose()
     {
         _store.Changed -= OnStoreChanged;
+        _guard.Changed -= OnStoreChanged;
         _icon.Visible = false;
         _icon.Dispose();
         if (_iconHandle != IntPtr.Zero)
@@ -138,6 +157,13 @@ public sealed partial class TrayIcon : IDisposable
         var summary = asks + unread == 0
             ? "Nothing pending"
             : $"{asks} awaiting decision, {unread} unread";
+        var held = _guard.HeldCalls;
+        if (held > 0)
+        {
+            summary += $", {held} call(s) held by loop guard";
+        }
+
+        _releaseHeld.Text = held > 0 ? $"Release all held sessions ({held} call(s) held)" : "Release all held sessions";
         _header.Text = $"Attention MCP — {summary}";
         var tip = $"Attention MCP\n{summary}" + (_settings.Current.DoNotDisturb ? "\nDo not disturb" : "");
         _icon.Text = tip.Length > 127 ? tip[..127] : tip;
@@ -186,6 +212,7 @@ public sealed partial class TrayIcon : IDisposable
         _sounds.Checked = _settings.Current.SoundEnabled;
         _toasts.Checked = _settings.Current.ToastsEnabled;
         _startWithWindows.Checked = _startup.IsEnabled;
+        _loopGuard.Checked = _settings.Current.LoopGuard.Enabled;
     }
 
     private ToolStripMenuItem Toggle(string text, Func<bool> get, Action<bool> set)

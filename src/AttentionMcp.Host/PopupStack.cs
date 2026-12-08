@@ -2,13 +2,13 @@ using System.Windows;
 
 namespace AttentionMcp.Host;
 
-/// <summary>Stacks popups upward from the bottom-right corner of the primary work area.</summary>
+/// <summary>Stacks popups upward from the bottom-right corner of the primary work area; the overflow card goes on top.</summary>
 public sealed class PopupStack
 {
-    private const double Gap = -12;
-    private readonly List<PopupWindow> _windows = [];
+    private const double Overlap = 12;
+    private readonly List<Window> _windows = [];
 
-    public void Add(PopupWindow window)
+    public void Add(Window window)
     {
         _windows.Add(window);
         window.Left = SystemParameters.WorkArea.Right;
@@ -26,9 +26,9 @@ public sealed class PopupStack
         var area = SystemParameters.WorkArea;
         var bottom = area.Bottom;
         var cascade = 0;
-        foreach (var window in _windows.Where(w => !w.IsPinned))
+        foreach (var window in _windows.Where(w => w is not PopupWindow { IsPinned: true }).OrderBy(w => w is OverflowCard))
         {
-            var height = double.IsNaN(window.ActualHeight) || window.ActualHeight == 0 ? 200 : window.ActualHeight;
+            var height = window.ActualHeight == 0 ? 200 : window.ActualHeight;
             if (bottom - height < area.Top)
             {
                 bottom = area.Bottom - (++cascade * 24);
@@ -36,7 +36,7 @@ public sealed class PopupStack
 
             window.Left = area.Right - window.ActualWidth - (cascade * 24);
             window.Top = bottom - height;
-            bottom = window.Top - Gap;
+            bottom = window.Top + Overlap;
         }
     }
 }

@@ -35,6 +35,9 @@ public sealed record IpcReply
 
     public string? Error { get; init; }
 
+    /// <summary>Machine-readable error code, e.g. "rate_limited".</summary>
+    public string? Code { get; init; }
+
     public AttentionResponse? Response { get; init; }
 
     public IReadOnlyList<AttentionRecord>? Records { get; init; }

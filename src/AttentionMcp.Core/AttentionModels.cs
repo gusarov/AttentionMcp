@@ -56,6 +56,12 @@ public sealed record AttentionRequest
 
     public string Source { get; init; } = "";
 
+    /// <summary>Stable per-MCP-session key set by the server (not by the agent); used for rate limiting.</summary>
+    public string Session { get; init; } = "";
+
+    /// <summary>Raised by the host itself (loop guard); cannot be submitted, listed or cancelled by clients.</summary>
+    public bool IsSystem { get; init; }
+
     public bool Sound { get; init; } = true;
 
     public bool Popup { get; init; } = true;
