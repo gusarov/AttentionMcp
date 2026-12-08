@@ -164,7 +164,7 @@ public sealed class LoopGuard : IDisposable
             return new GuardVerdict(false, "The attention host is shutting down.");
         }
         var settings = _settings();
-        if (!settings.Enabled || request.IsSystem)
+        if (!settings.Enabled || request.IsSystem || request.FromHarness)
         {
             return GuardVerdict.Allow;
         }

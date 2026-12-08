@@ -24,6 +24,9 @@ public sealed record IpcCommand
 
     public int WaitSeconds { get; init; }
 
+    /// <summary>For Wait: if the client disconnects before the request resolves, cancel the request.</summary>
+    public bool CancelOnDisconnect { get; init; }
+
     public string? Reason { get; init; }
 
     public bool PendingOnly { get; init; }

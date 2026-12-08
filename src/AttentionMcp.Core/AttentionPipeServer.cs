@@ -162,7 +162,18 @@ public sealed class AttentionPipeServer : IAsyncDisposable
 
             case IpcOperation.Wait:
                 var wait = TimeSpan.FromSeconds(Math.Clamp(command.WaitSeconds, 0, MaxWait.TotalSeconds));
-                var response = await _store.WaitAsync(RequireId(command), wait, cancellationToken).ConfigureAwait(false);
+                AttentionResponse? response;
+                try
+                {
+                    response = await _store.WaitAsync(RequireId(command), wait, cancellationToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (command.CancelOnDisconnect && !_cts.IsCancellationRequested)
+                {
+                    // The waiting client is gone (e.g. Claude Code killed its hook after the user answered in the terminal).
+                    _store.TryResolve(command.RequestId!, AttentionStatus.Cancelled, null, "The client stopped waiting.", "agent");
+                    throw;
+                }
+
                 return Found(command, response);
 
             case IpcOperation.Cancel:

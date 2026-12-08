@@ -122,6 +122,19 @@ public sealed class LoopGuardTests : IDisposable
         Assert.Equal(AttentionStatus.Cancelled, _store.Get(pending)!.Response.Status);
     }
 
+    [Fact]
+    public async Task HarnessRequests_AreNeitherCountedNorHeld()
+    {
+        for (var i = 0; i < 20; i++)
+        {
+            Assert.True((await _guard.CheckAsync(Ask("hooks") with { FromHarness = true }, CancellationToken.None)).Allowed);
+            Assert.True((await _guard.CheckAsync(Notify("hooks") with { FromHarness = true }, CancellationToken.None)).Allowed);
+        }
+
+        Assert.Empty(Alerts());
+        await AllowNotifies("hooks", _settings.NotifyPerMinute);
+    }
+
     private async Task AllowNotifies(string session, int count)
     {
         for (var i = 0; i < count; i++)
