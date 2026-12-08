@@ -101,6 +101,20 @@ public sealed class ClaudeCodeHookTests
     }
 
     [Fact]
+    public void Stop_ReplacesTheSessionsEarlierStop_OnlyWithinTheSession()
+    {
+        var first = _hook.CreateRequest(Input("""{"hook_event_name":"Stop","session_id":"s1"}"""))!;
+        var again = _hook.CreateRequest(Input("""{"hook_event_name":"Stop","session_id":"s1"}"""))!;
+        var other = _hook.CreateRequest(Input("""{"hook_event_name":"Stop","session_id":"s2"}"""))!;
+        var notification = _hook.CreateRequest(Input("""{"hook_event_name":"Notification","session_id":"s1","message":"hi"}"""))!;
+
+        Assert.NotNull(first.ReplaceKey);
+        Assert.Equal(first.ReplaceKey, again.ReplaceKey);
+        Assert.NotEqual(first.ReplaceKey, other.ReplaceKey);
+        Assert.Null(notification.ReplaceKey);
+    }
+
+    [Fact]
     public void OtherEvents_AreIgnored()
     {
         Assert.Null(_hook.CreateRequest(Input("""{"hook_event_name":"PreToolUse","tool_name":"Bash"}""")));

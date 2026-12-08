@@ -68,6 +68,12 @@ public sealed record AttentionRequest
     /// </summary>
     public bool FromHarness { get; init; }
 
+    /// <summary>
+    /// A request with the same key replaces any earlier one: the earlier one leaves the screen and history,
+    /// so at most one is kept per key and the new one starts its timers fresh.
+    /// </summary>
+    public string? ReplaceKey { get; init; }
+
     /// <summary>The agent and its process ancestry, so the user can jump back to the agent's window.</summary>
     public AttentionOrigin? Origin { get; init; }
 

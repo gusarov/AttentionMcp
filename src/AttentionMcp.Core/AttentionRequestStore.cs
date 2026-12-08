@@ -50,6 +50,7 @@ public sealed class AttentionRequestStore : IDisposable
         var entry = new Entry(normalized);
 
         AttentionRecord record;
+        var replaced = new List<Entry>();
         lock (_gate)
         {
             if (_entries.ContainsKey(normalized.Id))
@@ -57,10 +58,25 @@ public sealed class AttentionRequestStore : IDisposable
                 throw new InvalidOperationException($"Request '{normalized.Id}' already exists.");
             }
 
+            if (!string.IsNullOrEmpty(normalized.ReplaceKey))
+            {
+                foreach (var id in _order.Where(id => _entries[id].Request.ReplaceKey == normalized.ReplaceKey).ToList())
+                {
+                    replaced.Add(_entries[id]);
+                    _entries.Remove(id);
+                    _order.Remove(id);
+                }
+            }
+
             _entries.Add(normalized.Id, entry);
             _order.Add(normalized.Id);
             TrimHistory();
             record = entry.ToRecord();
+        }
+
+        foreach (var old in replaced)
+        {
+            Retire(old, normalized.Id);
         }
 
         if (normalized.TimeoutSeconds > 0)
@@ -236,6 +252,27 @@ public sealed class AttentionRequestStore : IDisposable
                 entry.Timer?.Dispose();
             }
         }
+    }
+
+    /// <summary>Closes a request that a newer one with the same key replaced; its waiters see it cancelled.</summary>
+    private void Retire(Entry old, string replacementId)
+    {
+        old.Timer?.Dispose();
+        if (old.Response.Status != AttentionStatus.Pending)
+        {
+            return;
+        }
+
+        old.Response = old.Response with
+        {
+            Status = AttentionStatus.Cancelled,
+            Text = $"Replaced by request '{replacementId}'.",
+            Channel = "replaced",
+            RespondedAt = _time.GetUtcNow(),
+        };
+        var record = old.ToRecord();
+        old.Completion.TrySetResult(record.Response);
+        Resolved?.Invoke(this, record);
     }
 
     private void TrimHistory()
