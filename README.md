@@ -1,6 +1,9 @@
 # Attention MCP
 
-A bidirectional desktop attention channel between AI agents and you.
+[![build](https://github.com/gusarov/AttentionMcp/actions/workflows/build.yml/badge.svg)](https://github.com/gusarov/AttentionMcp/actions/workflows/build.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
+A bidirectional desktop attention channel between AI agents and you, for Windows.
 Agents call MCP tools; you see an always-on-top popup, an Action Center toast, a sound, a taskbar flash and a tray badge, and your answer goes back to the agent.
 
 ```
@@ -72,20 +75,52 @@ Messages support light markdown: `**bold**`, `*italic*`, `` `code` ``, `- bullet
 ## CLI (scripts and hooks)
 
 ```powershell
-$a = 'C:\Dev\_tools\AttentionMcp\dist\AttentionMcp.Server.exe'
+$a = '<repo>\dist\AttentionMcp.Server.exe'
 & $a notify --title "Build done" --message "All green" --level success
-& $a ask --title "Deploy?" --message "Ship to test2?" --option Yes --option No --default No --timeout 300   # exit 0 = answered
+& $a ask --title "Deploy?" --message "Ship to staging?" --option Yes --option No --default No --timeout 300   # exit 0 = answered
 & $a ask --title "Run tests?" --option "Run tests" --option "Push now" --recommend "Run tests" --reason "Run tests=safer" --auto-select --timeout 60
 & $a cancel --id <id> ; & $a list --pending ; & $a ping --start ; & $a stop-host
 ```
 
+## Requirements
+
+Windows 10 1809 or later, and the [.NET 10 SDK](https://dotnet.microsoft.com/download) to build it.
+
 ## Build and install
 
 ```powershell
-.\build.ps1          # tests, publishes the host to .\dist\host and the server to .\dist, then restarts the host
+git clone https://github.com/gusarov/AttentionMcp
+cd AttentionMcp
+.\build.ps1          # runs the tests, publishes the host to .\dist\host and the server to .\dist, then starts the host
 ```
 
 If open MCP sessions lock the server files, they are renamed to `*.old<timestamp>` and the new build is copied in. Open sessions keep the old server until restarted; new sessions get the new one. The next build deletes the leftover `*.old*` files.
 
-Registered in `~/.copilot/mcp-config.json` as `attention` (command `dist\AttentionMcp.Server.exe`).
 Set `ATTENTION_MCP_HOST_PATH` to use a host executable from another location.
+
+### Register with your MCP client
+
+The server is a plain stdio MCP server with no arguments. For example:
+
+* **GitHub Copilot CLI** (`~/.copilot/mcp-config.json`):
+  ```json
+  { "mcpServers": { "attention": { "type": "stdio", "command": "C:\\path\\to\\AttentionMcp\\dist\\AttentionMcp.Server.exe", "args": [], "tools": ["*"] } } }
+  ```
+* **VS Code** (`.vscode/mcp.json` or the user `mcp.json`):
+  ```json
+  { "servers": { "attention": { "type": "stdio", "command": "C:\\path\\to\\AttentionMcp\\dist\\AttentionMcp.Server.exe" } } }
+  ```
+* **Claude Desktop** (`claude_desktop_config.json`):
+  ```json
+  { "mcpServers": { "attention": { "command": "C:\\path\\to\\AttentionMcp\\dist\\AttentionMcp.Server.exe" } } }
+  ```
+
+### Make agents use it
+
+Agents only call these tools when told to. A standing rule in your custom instructions works well:
+
+> I often don't watch the chat. At the end of each task, call `attention-notify` with a one-line outcome. When you need my decision, use `attention-ask` with `recommended` options and `optionReasons`; for safe defaults add `autoSelectRecommended` with a timeout. If an attention tool returns `rate_limited`, stop using attention tools and report in chat.
+
+## License
+
+[MIT](LICENSE)
