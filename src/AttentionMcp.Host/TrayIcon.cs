@@ -48,7 +48,7 @@ public sealed partial class TrayIcon : IDisposable
         _doNotDisturb = Toggle("Do not disturb (urgent only)", () => settings.Current.DoNotDisturb, v => settings.Update(s => s.DoNotDisturb = v));
         _sounds = Toggle("Sounds", () => settings.Current.SoundEnabled, v => settings.Update(s => s.SoundEnabled = v));
         _toasts = Toggle("Mirror to Action Center", () => settings.Current.ToastsEnabled, v => settings.Update(s => s.ToastsEnabled = v));
-        _automaticNotices = Toggle("Automatic notices (every turn's end, idle)", () => settings.Current.AutomaticNotices, v => settings.Update(s => s.AutomaticNotices = v));
+        _automaticNotices = Toggle("Claude Code hook popups (permissions, turn end, idle)", () => settings.Current.AutomaticNotices, v => settings.Update(s => s.AutomaticNotices = v));
         _startWithWindows = Toggle("Start with Windows", () => _startup.IsEnabled, _startup.SetEnabled);
         _loopGuard = Toggle("Loop guard (rate-limit agents)", () => settings.Current.LoopGuard.Enabled, v =>
         {

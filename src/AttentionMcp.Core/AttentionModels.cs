@@ -81,8 +81,8 @@ public sealed record AttentionRequest
     public bool SkipIfAgentNotified { get; init; }
 
     /// <summary>
-    /// A harness event the model did not choose to send (e.g. every turn's end); shown only while the host's
-    /// "automatic notices" setting is on.
+    /// Raised by a harness hook, not chosen by the model (permission popups, every turn's end); shown only while the host's
+    /// "Claude Code hook popups" setting is on.
     /// </summary>
     public bool Automatic { get; init; }
 

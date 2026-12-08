@@ -12,8 +12,8 @@ public sealed class HostSettings
     public bool ToastsEnabled { get; set; } = true;
 
     /// <summary>
-    /// Harness notices the model didn't choose to send, such as Claude Code's "Claude finished" after every turn.
-    /// Off by default: notifications are the agent's own decision.
+    /// Requests raised by Claude Code hooks rather than chosen by the model: permission popups, "Claude finished", idle reminders.
+    /// Off by default: notifications are the agent's own decision, and Claude Code already shows its own prompts.
     /// </summary>
     public bool AutomaticNotices { get; set; }
 

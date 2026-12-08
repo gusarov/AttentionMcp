@@ -52,7 +52,8 @@ public sealed class ClaudeCodeHook
             FromHarness = true,
             ReplaceKey = stop ? $"claude-code-stop:{sessionId}" : null,
             SkipIfAgentNotified = stop,
-            Automatic = eventName == "Stop" || Text(input, "notification_type") == "idle_prompt",
+            // Hook popups duplicate Claude Code's own prompts and aren't the model's choice, so they stay off unless enabled.
+            Automatic = true,
         };
     }
 

@@ -114,9 +114,9 @@ public sealed class ClaudeCodeHookTests
         Assert.Null(notification.ReplaceKey);
 
         Assert.True(first.Automatic);
-        Assert.False(notification.Automatic);
+        Assert.True(notification.Automatic);
         Assert.True(_hook.CreateRequest(Input("""{"hook_event_name":"Notification","notification_type":"idle_prompt"}"""))!.Automatic);
-        Assert.False(_hook.CreateRequest(Input("""{"hook_event_name":"Notification","notification_type":"elicitation_dialog"}"""))!.Automatic);
+        Assert.True(_hook.CreateRequest(Input("""{"hook_event_name":"PermissionRequest","tool_name":"Bash"}"""))!.Automatic);
     }
 
     [Fact]
