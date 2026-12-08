@@ -138,7 +138,7 @@ public sealed class ClaudeCodeCommands
     private void InstallInstructions(string memoryPath, bool dryRun)
     {
         var existing = File.Exists(memoryPath) ? File.ReadAllText(memoryPath) : "";
-        var updated = _instructions.Upsert(existing, EmbeddedInstructions());
+        var updated = _instructions.Upsert(existing, _instructions.BodyOf(EmbeddedSkill()));
         if (dryRun)
         {
             Console.WriteLine($"Would write the attention guidance block into {memoryPath}.");
@@ -163,10 +163,11 @@ public sealed class ClaudeCodeCommands
         }
     }
 
-    private static string EmbeddedInstructions()
+    /// <summary>skills/attention/SKILL.md, the guidance shared with other clients, built into the server.</summary>
+    private static string EmbeddedSkill()
     {
-        using var stream = typeof(ClaudeCodeCommands).Assembly.GetManifestResourceStream("attention-instructions.md")
-            ?? throw new InvalidOperationException("The attention-instructions.md resource is missing from the build.");
+        using var stream = typeof(ClaudeCodeCommands).Assembly.GetManifestResourceStream("attention-skill.md")
+            ?? throw new InvalidOperationException("The attention-skill.md resource is missing from the build.");
         using var reader = new StreamReader(stream, Encoding.UTF8);
         return reader.ReadToEnd();
     }
