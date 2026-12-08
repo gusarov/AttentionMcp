@@ -9,6 +9,19 @@ public sealed class ClaudeCodeInstructions
     public const string BeginMarker = "<!-- attention-mcp:begin (managed by AttentionMcp.Server install-claude-code) -->";
     public const string EndMarker = "<!-- attention-mcp:end -->";
 
+    /// <summary>A skill file without its YAML front matter: the part that goes into always-on instructions.</summary>
+    public string BodyOf(string skill)
+    {
+        var text = skill.Replace("\r\n", "\n");
+        if (!text.StartsWith("---\n", StringComparison.Ordinal))
+        {
+            return text.Trim();
+        }
+
+        var end = text.IndexOf("\n---\n", 4, StringComparison.Ordinal);
+        return end < 0 ? text.Trim() : text[(end + 5)..].Trim();
+    }
+
     /// <summary>Returns the file text with the block added, or replaced if it is already there.</summary>
     public string Upsert(string existing, string instructions)
     {

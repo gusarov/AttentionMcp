@@ -9,7 +9,7 @@
     <PackageReference Include="ModelContextProtocol" Version="2.4.1" />
   </ItemGroup>
   <ItemGroup>
-    <EmbeddedResource Include="ClaudeCode/attention-instructions.md" LogicalName="attention-instructions.md" />
+    <EmbeddedResource Include="../../skills/attention/SKILL.md" LogicalName="attention-skill.md" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\AttentionMcp.Core\AttentionMcp.Core.csproj" />

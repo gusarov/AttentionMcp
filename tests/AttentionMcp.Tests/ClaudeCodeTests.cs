@@ -235,3 +235,31 @@ public sealed class ClaudeCodeInstructionsTests
         Assert.Null(_instructions.Remove(original));
     }
 }
+
+public sealed class SkillBodyTests
+{
+    [Fact]
+    public void BodyOf_DropsTheFrontMatter()
+    {
+        var body = new ClaudeCodeInstructions().BodyOf("---\r\nname: attention\r\ndescription: x\r\n---\r\n\r\n# Desktop attention\r\n- notify\r\n");
+
+        Assert.Equal("# Desktop attention\n- notify", body);
+    }
+
+    [Fact]
+    public void BodyOf_KeepsTextWithoutFrontMatter() =>
+        Assert.Equal("# Rules", new ClaudeCodeInstructions().BodyOf("# Rules\n"));
+
+    [Fact]
+    public void TheRepositorySkill_HasFrontMatterAndABody()
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "skills", "attention", "SKILL.md");
+        var skill = File.ReadAllText(path);
+
+        var body = new ClaudeCodeInstructions().BodyOf(skill);
+
+        Assert.StartsWith("---", skill);
+        Assert.StartsWith("# Desktop attention", body);
+        Assert.DoesNotContain("description:", body);
+    }
+}

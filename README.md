@@ -58,13 +58,14 @@ The host rate-limits each MCP session separately. The session key is the client 
 
 At most 4 popups are visible at once. Anything beyond that waits behind a "+N more waiting" card and appears as you clear the visible ones. Loop guard alerts always show.
 
-All limits are in `%LOCALAPPDATA%\AttentionMcp\settings.json` under `loopGuard`, and `maxVisiblePopups` sets the popup cap.
+All limits are in `%LOCALAPPDATA%\AttentionMcp\settings.json` under `loopGuard`, `maxVisiblePopups` sets the popup cap and `popupPosition` where popups appear.
 
 Messages support light markdown: `**bold**`, `*italic*`, `` `code` ``, `- bullets`, `# headings`, fenced code and links.
 
 ## Surfaces and behaviour
 
-* **Popup**: stacks in the bottom-right corner, is draggable and doesn't steal focus (except for `urgent`).
+* **Popup**: stacks on the right edge of the screen (bottom right by default; tray menu **Popup position**, or `popupPosition` in settings: `bottom_right`, `right_center`, `top_right`). It is draggable and doesn't steal focus (except for `urgent`).
+* **Open**: popups and toasts from an agent have an **Open** button that brings the agent's window to the front: the Claude app, VS Code or the terminal the agent runs in (the nearest ancestor process that owns a window). For Claude Code in the Claude desktop app it also switches to the exact session through a `claude://code/continue?session=local_…` link. Open marks a notification as read and leaves a question open.
   Enter sends the reply, Shift+Enter adds a new line and Esc dismisses. Notifications auto-hide after 12 s and stay *unread* in the tray.
 * **Toast**: mirrored silently into the Action Center while the popup is visible. It shows a banner only when popups are suppressed.
   You can answer from the toast's buttons and reply box.
@@ -106,7 +107,7 @@ One command registers the MCP server and the hooks:
 .\dist\AttentionMcp.Server.exe install-claude-code
 ```
 
-It runs `claude mcp add --transport stdio --scope user attention -- <path>` (or prints that command if the `claude` CLI isn't on `PATH`) and adds three hooks to `~/.claude/settings.json` (or `%CLAUDE_CONFIG_DIR%\settings.json`). It also adds the usage guidance from [attention-instructions.md](src/AttentionMcp.Server/ClaudeCode/attention-instructions.md) to `~/.claude/CLAUDE.md`, so every session knows when to notify and ask. The guidance sits between `attention-mcp:begin` / `attention-mcp:end` markers, so re-running the installer updates it in place. Your other hooks, settings and rules are kept, and each changed file is first saved as `<name>.attention-backup`. Run it again after moving the repo; it replaces its own entries. Restart open Claude Code sessions afterwards.
+It runs `claude mcp add --transport stdio --scope user attention -- <path>` (or prints that command if the `claude` CLI isn't on `PATH`) and adds three hooks to `~/.claude/settings.json` (or `%CLAUDE_CONFIG_DIR%\settings.json`). It also adds the body of [`skills/attention/SKILL.md`](skills/attention/SKILL.md) to `~/.claude/CLAUDE.md`, so every session knows when to notify and ask. The guidance sits between `attention-mcp:begin` / `attention-mcp:end` markers, so re-running the installer updates it in place. Your other hooks, settings and rules are kept, and each changed file is first saved as `<name>.attention-backup`. Run it again after moving the repo; it replaces its own entries. Restart open Claude Code sessions afterwards.
 
 | Hook | What you get |
 |---|---|
@@ -142,7 +143,7 @@ The server is a plain stdio MCP server with no arguments. For example:
 Agents only call these tools when told to. Use the ready-made [`skills/attention/SKILL.md`](skills/attention/SKILL.md) in one of two ways:
 
 * **As a skill** (loaded when its description matches): copy the `skills/attention` folder into `~/.claude/skills/` (Claude Code) or `~/.copilot/skills/` (GitHub Copilot CLI).
-* **Always on** (recommended, so every task ends with a notification): paste the body, without the front matter, into your global instructions, e.g. `~/.claude/CLAUDE.md` or `~/.copilot/copilot-instructions.md`.
+* **Always on** (recommended, so every task ends with a notification): paste the body, without the front matter, into your global instructions, e.g. `~/.copilot/copilot-instructions.md`. For Claude Code, `install-claude-code` does this for you (see above).
 
 ## License
 
