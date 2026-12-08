@@ -68,6 +68,9 @@ public sealed record AttentionRequest
     /// </summary>
     public bool FromHarness { get; init; }
 
+    /// <summary>The agent and its process ancestry, so the user can jump back to the agent's window.</summary>
+    public AttentionOrigin? Origin { get; init; }
+
     public bool Sound { get; init; } = true;
 
     public bool Popup { get; init; } = true;

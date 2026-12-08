@@ -12,15 +12,17 @@ public sealed class NotificationCoordinator : IDisposable
     private readonly Dispatcher _dispatcher;
     private readonly Dictionary<string, PopupWindow> _popups = new(StringComparer.Ordinal);
     private readonly List<string> _deferred = [];
-    private readonly PopupStack _stack = new();
+    private readonly PopupStack _stack;
     private readonly ToastPresenter _toasts = new();
     private readonly AttentionSounds _sounds = new();
     private readonly WindowFlasher _flasher = new();
+    private readonly AgentWindowActivator _activator = new();
     private readonly MarkdownLiteRenderer _renderer = new();
     private OverflowCard? _overflowCard;
 
     public NotificationCoordinator(AttentionRequestStore store, SettingsStore settings, Dispatcher dispatcher)
     {
+        _stack = new PopupStack(() => settings.Current.PopupPosition);
         _store = store;
         _settings = settings;
         _dispatcher = dispatcher;
@@ -52,7 +54,7 @@ public sealed class NotificationCoordinator : IDisposable
             return;
         }
 
-        var popup = new PopupWindow(record.Request, _settings.Current, _renderer, _sounds, _flasher);
+        var popup = new PopupWindow(record.Request, _settings.Current, _renderer, _sounds, _flasher, _activator);
         popup.Responded += (_, response) =>
             _store.TryResolve(requestId, response.Status, response.Choice, response.Text, "popup");
         popup.Closed += (_, _) =>
@@ -71,6 +73,9 @@ public sealed class NotificationCoordinator : IDisposable
 
         popup.Attract();
     }
+
+    /// <summary>Re-stacks the visible popups, e.g. after the position setting changed.</summary>
+    public void Relayout() => _stack.Layout();
 
     public void ShowAllPending()
     {
@@ -92,6 +97,18 @@ public sealed class NotificationCoordinator : IDisposable
         var reply = e.UserInput.TryGetValue(ToastPresenter.ReplyInputId, out var value) && value is string s && !string.IsNullOrWhiteSpace(s)
             ? s.Trim()
             : null;
+
+        if (action == "open")
+        {
+            _dispatcher.BeginInvoke(() =>
+            {
+                if (_store.Get(requestId) is { } record && _activator.TryActivate(record.Request) && record.Request.Kind == AttentionKind.Notify)
+                {
+                    _store.TryResolve(requestId, AttentionStatus.Acknowledged, null, null, "toast");
+                }
+            });
+            return;
+        }
 
         var resolved = action switch
         {
@@ -215,7 +232,7 @@ public sealed class NotificationCoordinator : IDisposable
         if (request.Toast && settings.ToastsEnabled)
         {
             // With a popup on screen (or queued behind the overflow card) the toast goes straight to the Action Center.
-            _toasts.Show(request, suppressBanner: popupWanted);
+            _toasts.Show(request, suppressBanner: popupWanted, canOpen: _activator.CanActivate(request));
         }
 
         if (request.Sound && settings.SoundEnabled && !quiet && (popupShown || !popupWanted))
