@@ -36,6 +36,31 @@ public sealed class AttentionRequestStoreTests
     }
 
     [Fact]
+    public void Submit_WithSameReplaceKey_KeepsOnlyTheNewest_AndRestartsTheTimeout()
+    {
+        using var store = new AttentionRequestStore(_time);
+        var resolved = new List<AttentionRecord>();
+        store.Resolved += (_, r) => resolved.Add(r);
+        var notice = new AttentionRequest { Kind = AttentionKind.Notify, Title = "Claude finished", ReplaceKey = "stop:s1", TimeoutSeconds = 60 };
+
+        var first = store.Submit(notice).Request.Id;
+        var read = store.Submit(notice).Request.Id;
+        store.TryResolve(read, AttentionStatus.Acknowledged, null, null, "popup");
+        _time.Advance(TimeSpan.FromSeconds(50));
+        var latest = store.Submit(notice).Request.Id;
+        var unrelated = store.Submit(notice with { ReplaceKey = "stop:s2" }).Request.Id;
+
+        Assert.Equal([unrelated, latest], store.List().Select(r => r.Request.Id));
+        Assert.Null(store.Get(first));
+        Assert.Contains(resolved, r => r.Request.Id == first && r.Response is { Status: AttentionStatus.Cancelled, Channel: "replaced" });
+
+        _time.Advance(TimeSpan.FromSeconds(20));
+        Assert.Equal(AttentionStatus.Pending, store.Get(latest)!.Response.Status);
+        _time.Advance(TimeSpan.FromSeconds(41));
+        Assert.Equal(AttentionStatus.TimedOut, store.Get(latest)!.Response.Status);
+    }
+
+    [Fact]
     public void TryResolve_OnlyFirstResolutionWins()
     {
         using var store = new AttentionRequestStore(_time);

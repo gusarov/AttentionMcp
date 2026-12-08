@@ -28,7 +28,8 @@ public sealed class ClaudeCodeHook
         var sessionId = Text(input, "session_id") ?? "";
         var session = $"claude-code hooks · {folder} · {(sessionId.Length > 8 ? sessionId[..8] : sessionId)}";
 
-        var request = Text(input, "hook_event_name") switch
+        var eventName = Text(input, "hook_event_name");
+        var request = eventName switch
         {
             "Notification" => FromNotification(input),
             "Stop" => FromStop(input),
@@ -36,7 +37,14 @@ public sealed class ClaudeCodeHook
             _ => null,
         };
 
-        return request is null ? null : request with { Source = source, Session = session, FromHarness = true };
+        if (request is null)
+        {
+            return null;
+        }
+
+        // One "Claude finished" per session: a newer turn's replaces the last, so its auto-hide timer restarts.
+        var replaceKey = eventName == "Stop" && sessionId.Length > 0 ? $"claude-code-stop:{sessionId}" : null;
+        return request with { Source = source, Session = session, FromHarness = true, ReplaceKey = replaceKey };
     }
 
     /// <summary>
