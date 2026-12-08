@@ -18,6 +18,9 @@ public sealed class HostSettings
     /// <summary>Further popups wait behind a "+N more" card; loop guard alerts always show.</summary>
     public int MaxVisiblePopups { get; set; } = 4;
 
+    /// <summary>bottom_right, right_center or top_right.</summary>
+    public PopupPosition PopupPosition { get; set; } = PopupPosition.BottomRight;
+
     public LoopGuardSettings LoopGuard { get; set; } = new();
 }
 

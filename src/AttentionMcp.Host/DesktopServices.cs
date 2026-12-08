@@ -106,3 +106,133 @@ public sealed class StartupRegistration
         }
     }
 }
+
+/// <summary>Brings the requesting agent's window (the nearest ancestor process that owns one) to the front.</summary>
+public sealed partial class AgentWindowActivator
+{
+    private const int SwRestore = 9;
+
+    public bool CanActivate(AttentionRequest request) =>
+        request.Origin is { Processes.Count: > 0 } || SessionLinks.IsAllowed(request.Origin?.SessionLink);
+
+    /// <summary>
+    /// Brings the agent's window forward, then opens the session's deep link when there is one, so the app
+    /// switches to that exact session. Returns false when neither worked.
+    /// </summary>
+    public bool TryActivate(AttentionRequest request)
+    {
+        var activated = false;
+        foreach (var origin in request.Origin?.Processes ?? [])
+        {
+            var handle = MainWindowOf(origin);
+            if (handle != IntPtr.Zero)
+            {
+                Activate(handle);
+                activated = true;
+                break;
+            }
+        }
+
+        return OpenSessionLink(request.Origin?.SessionLink) || activated;
+    }
+
+    private static bool OpenSessionLink(string? link)
+    {
+        if (!SessionLinks.IsAllowed(link))
+        {
+            return false;
+        }
+
+        try
+        {
+            using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(link!) { UseShellExecute = true });
+            return true;
+        }
+        catch (System.ComponentModel.Win32Exception ex)
+        {
+            // Tolerable: the claude:// handler isn't registered (app uninstalled); the window switch still happened.
+            System.Diagnostics.Trace.TraceWarning($"Could not open {link}: {ex}");
+            return false;
+        }
+    }
+
+    private static IntPtr MainWindowOf(OriginProcess origin)
+    {
+        try
+        {
+            using var process = System.Diagnostics.Process.GetProcessById(origin.Id);
+            if (origin.StartedAt is { } expected && ProcessAncestry.StartTimeOf(origin.Id) is { } actual && actual != expected)
+            {
+                return IntPtr.Zero; // The id was reused by an unrelated process.
+            }
+
+            return process.MainWindowHandle;
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            // Tolerable: the process has exited; try the next ancestor.
+            System.Diagnostics.Trace.TraceInformation($"Origin process {origin.Id} is gone: {ex.Message}");
+            return IntPtr.Zero;
+        }
+    }
+
+    private static void Activate(IntPtr handle)
+    {
+        if (IsIconic(handle))
+        {
+            ShowWindow(handle, SwRestore);
+        }
+
+        if (SetForegroundWindow(handle))
+        {
+            return;
+        }
+
+        // Windows only lets the foreground process hand over focus (e.g. after a toast click it isn't us):
+        // borrow the foreground thread's input state for the switch.
+        var foregroundThread = GetWindowThreadProcessId(GetForegroundWindow(), IntPtr.Zero);
+        var thisThread = GetCurrentThreadId();
+        var attached = foregroundThread != thisThread && AttachThreadInput(thisThread, foregroundThread, true);
+        try
+        {
+            BringWindowToTop(handle);
+            SetForegroundWindow(handle);
+        }
+        finally
+        {
+            if (attached)
+            {
+                AttachThreadInput(thisThread, foregroundThread, false);
+            }
+        }
+    }
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetForegroundWindow(IntPtr handle);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool BringWindowToTop(IntPtr handle);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool IsIconic(IntPtr handle);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool ShowWindow(IntPtr handle, int command);
+
+    [LibraryImport("user32.dll")]
+    private static partial IntPtr GetForegroundWindow();
+
+    [LibraryImport("user32.dll")]
+    private static partial uint GetWindowThreadProcessId(IntPtr handle, IntPtr processId);
+
+    [LibraryImport("kernel32.dll")]
+    private static partial uint GetCurrentThreadId();
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool AttachThreadInput(uint attach, uint attachTo, [MarshalAs(UnmanagedType.Bool)] bool doAttach);
+}

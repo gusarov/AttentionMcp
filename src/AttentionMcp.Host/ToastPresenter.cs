@@ -10,7 +10,7 @@ public sealed partial class ToastPresenter
     public const string Group = "attention";
     public const string ReplyInputId = "reply";
 
-    public void Show(AttentionRequest request, bool suppressBanner)
+    public void Show(AttentionRequest request, bool suppressBanner, bool canOpen)
     {
         var builder = new ToastContentBuilder()
             .AddArgument("rid", request.Id)
@@ -19,9 +19,14 @@ public sealed partial class ToastPresenter
             .AddAttributionText(request.Source)
             .AddAudio(new ToastAudio { Silent = true });
 
+        if (canOpen && request.Kind == AttentionKind.Notify)
+        {
+            builder.AddButton(new ToastButton().SetContent("Open").AddArgument("action", "open"));
+        }
+
         if (request.Kind == AttentionKind.Ask)
         {
-            var slots = 5;
+            var slots = canOpen ? 4 : 5;
             if (request.AllowFreeText)
             {
                 builder.AddInputTextBox(ReplyInputId, request.FreeTextPlaceholder ?? "Type a reply…");
@@ -38,6 +43,11 @@ public sealed partial class ToastPresenter
                     .SetContent(request.Recommended.Contains(option) ? $"★ {option}" : option)
                     .AddArgument("action", "choice")
                     .AddArgument("choice", option));
+            }
+
+            if (canOpen)
+            {
+                builder.AddButton(new ToastButton().SetContent("Open").AddArgument("action", "open"));
             }
 
             if (request.Level == AttentionLevel.Urgent)
