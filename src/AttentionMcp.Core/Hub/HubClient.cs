@@ -67,10 +67,14 @@ public sealed class HubClient
         _agentLink = SessionLinks.IsAllowed(agentLink) ? agentLink : null;
     }
 
-    /// <summary>Unread agent mail for this agent, its alias and its machine; the hub marks what it returns as read.</summary>
-    public async Task<IReadOnlyList<HubMessage>> InboxAsync(int waitSeconds, CancellationToken cancellationToken)
+    /// <summary>
+    /// Unread agent mail. Without <paramref name="peek"/> the hub marks what it returns as read; with it, nothing is marked
+    /// until <see cref="AckAsync"/>. <paramref name="agentOnly"/> leaves mail addressed to the whole machine for other agents.
+    /// </summary>
+    public async Task<IReadOnlyList<HubMessage>> InboxAsync(int waitSeconds, bool peek, bool agentOnly, CancellationToken cancellationToken)
     {
-        using var response = await SendAsync(HttpMethod.Get, $"api/messages/inbox?waitSeconds={Math.Max(0, waitSeconds)}", null, cancellationToken).ConfigureAwait(false);
+        var query = $"waitSeconds={Math.Max(0, waitSeconds)}" + (peek ? "&peek=true" : "") + (agentOnly ? "&scope=agent" : "");
+        using var response = await SendAsync(HttpMethod.Get, $"api/messages/inbox?{query}", null, cancellationToken).ConfigureAwait(false);
         await EnsureSuccessAsync(response, "read the inbox", cancellationToken).ConfigureAwait(false);
         try
         {
@@ -127,6 +131,19 @@ public sealed class HubClient
         var body = JsonContent.Create(new { reason, channel }, options: _json);
         using var response = await SendAsync(HttpMethod.Post, $"api/attention/{Uri.EscapeDataString(id)}/cancel", body, cancellationToken).ConfigureAwait(false);
         await EnsureSuccessAsync(response, $"cancel item {id}", cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Marks a message read; false when it was already read (409), by this agent or another.</summary>
+    public async Task<bool> AckAsync(string messageId, CancellationToken cancellationToken)
+    {
+        using var response = await SendAsync(HttpMethod.Post, $"api/messages/{Uri.EscapeDataString(messageId)}/ack", null, cancellationToken).ConfigureAwait(false);
+        if (response.StatusCode == HttpStatusCode.Conflict)
+        {
+            return false;
+        }
+
+        await EnsureSuccessAsync(response, $"acknowledge message {messageId}", cancellationToken).ConfigureAwait(false);
+        return true;
     }
 
     /// <summary>Tells the hub someone is at this PC (POST /api/attention/presence); the machine comes from X-Attention-Machine.</summary>

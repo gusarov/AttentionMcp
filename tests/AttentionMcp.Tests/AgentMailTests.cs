@@ -23,17 +23,37 @@ public sealed class AgentMailTests : IDisposable
     public void Dispose() => File.Delete(_tokenPath);
 
     [Fact]
-    public async Task Drain_ReadsTheInboxAsThisSession_AndPushesOldestFirst()
+    public async Task Drain_PeeksAtThisSessionsOwnMail_PushesOldestFirst_ThenAcks()
     {
-        _hub.Reply = _ => Inbox(Message("m2", "x/local_other", "second", "2026-12-11T10:00:02Z"), Message("m1", "cad614/copilot", "first", "2026-12-11T10:00:01Z"));
+        _hub.Reply = r => r.Url.EndsWith("/ack", StringComparison.Ordinal)
+            ? new HttpResponseMessage(HttpStatusCode.OK)
+            : Inbox(Message("m2", "x/local_other", "second", "2026-12-11T10:00:02Z"), Message("m1", "cad614/copilot", "first", "2026-12-11T10:00:01Z"));
         var pump = new AgentMailPump(_client, Push);
 
         Assert.Equal(2, await pump.DrainAsync(CancellationToken.None));
 
-        var sent = _hub.Requests.Single();
-        Assert.Equal("https://hub.test/api/messages/inbox?waitSeconds=0", sent.Url);
-        Assert.Equal(Link, sent.AgentLink);
+        Assert.Equal(
+            ["GET https://hub.test/api/messages/inbox?waitSeconds=0&peek=true&scope=agent", "POST https://hub.test/api/messages/m1/ack", "POST https://hub.test/api/messages/m2/ack"],
+            _hub.Requests.Select(q => $"{q.Method} {q.Url}"));
+        Assert.All(_hub.Requests, q => Assert.Equal(Link, q.AgentLink));
         Assert.Equal(["m1", "m2"], _pushed.Select(p => p.Meta["message_id"]));
+    }
+
+    [Fact]
+    public async Task AFailedAck_IsRetriedNextDrain_WithoutPushingTwice()
+    {
+        var ackFails = true;
+        _hub.Reply = r => r.Url.EndsWith("/ack", StringComparison.Ordinal)
+            ? new HttpResponseMessage(ackFails ? HttpStatusCode.BadGateway : HttpStatusCode.Conflict)
+            : Inbox(Message("m1", "cad614/copilot", "first", "2026-12-11T10:00:01Z"));
+        var pump = new AgentMailPump(_client, Push);
+
+        Assert.Equal(1, await pump.DrainAsync(CancellationToken.None));
+        ackFails = false;
+        Assert.Equal(0, await pump.DrainAsync(CancellationToken.None));
+
+        Assert.Single(_pushed);
+        Assert.Equal(2, _hub.Requests.Count(q => q.Url.EndsWith("/m1/ack", StringComparison.Ordinal)));
     }
 
     [Fact]
@@ -46,7 +66,7 @@ public sealed class AgentMailTests : IDisposable
         await pump.OnEventAsync(new HubEvent(5, HubEventType.Snapshot, []), CancellationToken.None);
         await pump.OnEventAsync(new HubEvent(6, HubEventType.Created, []), CancellationToken.None);
 
-        Assert.Equal(2, _hub.Requests.Count);
+        Assert.Equal(2, _hub.Requests.Count(q => q.Url.Contains("/inbox", StringComparison.Ordinal)));
     }
 
     [Fact]
