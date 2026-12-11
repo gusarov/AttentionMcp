@@ -89,8 +89,8 @@ Local mode, the default, needs nothing else: agents on this PC reach you through
 
 ### Opting in
 
-1. Get two tokens from your hub's operator: one for agents and one for this PC's desktop notifier. Put them in `~/.pat/<hub host>@attention` and `~/.pat/<hub host>@attention-notifier` (for `https://hub.example.com/`, that's `~/.pat/hub.example.com@attention`).
-2. Run `AttentionMcp.Server install-claude-code --hub --hub-url https://hub.example.com/`. It saves the URL in `%LOCALAPPDATA%\AttentionMcp\hub.json`, replaces the local `attention` MCP server with the hub's `/api/mcp`, and writes the hub variant of the guidance into `CLAUDE.md`.
+1. Run `AttentionMcp.Server hub-token --hub-url https://hub.example.com/`. It creates this PC's two tokens, one for agents and one for the desktop notifier, as `~/.pat/<hub host>@attention` and `~/.pat/<hub host>@attention-notifier` (32 random bytes, base64url, prefixed `qatt_`). It never overwrites a token that already exists. It prints only one line per token, `agent-<hostname> <sha256>` and `notifier-<hostname> <sha256>`. Send those two lines to the hub's admin; they contain no secret, since the hub stores only the hashes.
+2. Once the admin confirms, run `AttentionMcp.Server install-claude-code --hub --hub-url https://hub.example.com/`. It saves the URL in `%LOCALAPPDATA%\AttentionMcp\hub.json`, replaces the local `attention` MCP server with the hub's `/api/mcp`, and writes the hub variant of the guidance into `CLAUDE.md`.
 3. Restart the desktop app (`AttentionMcp.Server stop-host`, then `AttentionMcp.Server ping --start`) and open Claude Code sessions.
 
 What changes:

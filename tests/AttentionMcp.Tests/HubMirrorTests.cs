@@ -248,3 +248,56 @@ public sealed class GuidanceModeTests
         Assert.DoesNotContain("<!--", hub);
     }
 }
+
+public sealed class HubTokenIssuerTests : IDisposable
+{
+    private readonly string _pat = Path.Combine(Path.GetTempPath(), $"pat-{Guid.NewGuid():N}");
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_pat))
+        {
+            Directory.Delete(_pat, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Ensure_CreatesBothTokens_AndReportsOnlyLabelsAndHashes()
+    {
+        var config = new HubConfig(HubConfig.Parse("https://hub.example.com/")!, _pat);
+
+        var issued = new HubTokenIssuer().Ensure(config, "Work-PC");
+
+        Assert.Equal(["agent-work-pc", "notifier-work-pc"], issued.Select(t => t.Label));
+        Assert.All(issued, t => Assert.True(t.Created));
+        var agent = File.ReadAllText(config.AgentToken.Path);
+        Assert.StartsWith(HubTokenIssuer.Prefix, agent);
+        Assert.Equal(HubTokenIssuer.Prefix.Length + 43, agent.Length);
+        Assert.DoesNotContain('=', agent);
+        Assert.Equal(HubTokenIssuer.Sha256Hex(agent), issued[0].Sha256);
+        Assert.Matches("^[0-9a-f]{64}$", issued[0].Sha256);
+        Assert.NotEqual(agent, File.ReadAllText(config.NotifierToken.Path));
+    }
+
+    [Fact]
+    public void Ensure_NeverOverwritesAnExistingToken()
+    {
+        var config = new HubConfig(HubConfig.Parse("https://hub.example.com/")!, _pat);
+        Directory.CreateDirectory(_pat);
+        File.WriteAllText(config.AgentToken.Path, "existing");
+
+        var issued = new HubTokenIssuer().Ensure(config, "x");
+
+        Assert.Equal("existing", File.ReadAllText(config.AgentToken.Path));
+        Assert.False(issued[0].Created);
+        Assert.Equal(HubTokenIssuer.Sha256Hex("existing"), issued[0].Sha256);
+        Assert.True(issued[1].Created);
+    }
+
+    [Fact]
+    public void Labels_AreLowercase_WithoutSeparators()
+    {
+        Assert.Equal("my-pc", HubTokenIssuer.Label("My:PC"));
+        Assert.Throws<ArgumentException>(() => HubTokenIssuer.Label("::"));
+    }
+}
