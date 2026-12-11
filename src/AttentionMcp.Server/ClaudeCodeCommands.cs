@@ -293,8 +293,8 @@ public sealed class ClaudeCodeCommands
     public const string HubHeadersVerb = "hub-headers";
 
     /// <summary>
-    /// The agent-mail channel lives in its own MCP config, not in the user's: a session that loads it without channels
-    /// enabled would read mail (marking it read) while Claude Code silently drops the pushes.
+    /// The agent-mail channel lives in its own MCP config, not in the user's: Claude Code silently drops channel pushes in
+    /// a session started without channels and never confirms delivery, so such a session would acknowledge mail nobody saw.
     /// </summary>
     public static string ChannelConfigPath { get; } = Path.Combine(Path.GetDirectoryName(HubConfig.FilePath)!, "channel.mcp.json");
 

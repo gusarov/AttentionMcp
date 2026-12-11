@@ -6,14 +6,16 @@ namespace AttentionMcp.Core.Hub;
 public sealed record ChannelPush(string Content, IReadOnlyDictionary<string, string> Meta);
 
 /// <summary>
-/// Delivers agent mail into the session: on connect and on every <c>message</c> stream event it drains this agent's inbox
-/// (the hub decides what is addressed to it: its key, its alias or its machine, and marks it read) and pushes each message.
+/// Delivers agent mail into the session: on connect and on every <c>message</c> stream event it peeks at this agent's own
+/// unread mail (its key and alias; mail for the whole machine is left to the agents that check their inbox), pushes each
+/// message, and only then acknowledges it, so a message is never marked read without being delivered.
 /// </summary>
 public sealed class AgentMailPump
 {
     private readonly HubClient _client;
     private readonly Func<ChannelPush, CancellationToken, Task> _push;
     private readonly SemaphoreSlim _draining = new(1, 1);
+    private readonly HashSet<string> _delivered = new(StringComparer.Ordinal);
 
     public AgentMailPump(HubClient client, Func<ChannelPush, CancellationToken, Task> push)
     {
@@ -34,21 +36,38 @@ public sealed class AgentMailPump
             IReadOnlyList<HubMessage> messages;
             try
             {
-                messages = await _client.InboxAsync(0, cancellationToken).ConfigureAwait(false);
+                messages = await _client.InboxAsync(0, peek: true, agentOnly: true, cancellationToken).ConfigureAwait(false);
             }
             catch (HubException ex)
             {
-                // Tolerable: the next message event or reconnect drains again; nothing was marked read.
+                // Tolerable: nothing was marked read; the next message event or reconnect drains again.
                 Trace.TraceWarning($"Agent mail: inbox read failed: {ex}");
                 return 0;
             }
 
+            var pushed = 0;
             foreach (var message in messages.OrderBy(m => m.CreatedAt))
             {
-                await _push(ToPush(message), cancellationToken).ConfigureAwait(false);
+                // Pushed earlier but its ack failed: acknowledge again rather than deliver twice.
+                if (!_delivered.Contains(message.Id))
+                {
+                    await _push(ToPush(message), cancellationToken).ConfigureAwait(false);
+                    _delivered.Add(message.Id);
+                    pushed++;
+                }
+
+                try
+                {
+                    await _client.AckAsync(message.Id, cancellationToken).ConfigureAwait(false);
+                }
+                catch (HubException ex)
+                {
+                    // Tolerable: it stays unread on the hub, and the next drain acknowledges it without pushing it again.
+                    Trace.TraceWarning($"Agent mail: ack of {message.Id} failed: {ex}");
+                }
             }
 
-            return messages.Count;
+            return pushed;
         }
         finally
         {
