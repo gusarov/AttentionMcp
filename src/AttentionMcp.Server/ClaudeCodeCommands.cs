@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using AttentionMcp.Core;
+using AttentionMcp.Core.Hub;
 
 namespace AttentionMcp.Server;
 
@@ -71,7 +72,9 @@ public sealed class ClaudeCodeCommands
         var stopNotifications = !options.ContainsKey("no-stop");
         var dryRun = options.ContainsKey("dry-run");
 
-        var changed = _settings.Install(settings, exe, permissionPopups, stopNotifications);
+        // Hooks raise popups the model didn't choose (and the hub never carries them), so they are opt-in.
+        var hooks = options.ContainsKey("hooks");
+        var changed = hooks ? _settings.Install(settings, exe, permissionPopups, stopNotifications) : _settings.Uninstall(settings);
         if (dryRun)
         {
             Console.WriteLine($"Would write {path}:");
@@ -80,11 +83,13 @@ public sealed class ClaudeCodeCommands
         else if (changed)
         {
             Save(path, settings);
-            Console.WriteLine($"Hooks installed in {path} ({string.Join(", ", new[] { "Notification", stopNotifications ? "Stop" : null, permissionPopups ? "PermissionRequest" : null }.OfType<string>())}).");
+            Console.WriteLine(hooks
+                ? $"Hooks installed in {path} ({string.Join(", ", new[] { "Notification", stopNotifications ? "Stop" : null, permissionPopups ? "PermissionRequest" : null }.OfType<string>())})."
+                : $"Attention hooks removed from {path} (pass --hooks to install them).");
         }
         else
         {
-            Console.WriteLine($"Hooks already up to date in {path}.");
+            Console.WriteLine(hooks ? $"Hooks already up to date in {path}." : $"No Attention hooks in {path}.");
         }
 
         var memoryPath = Path.Combine(Path.GetDirectoryName(path)!, "CLAUDE.md");
@@ -97,7 +102,11 @@ public sealed class ClaudeCodeCommands
             InstallInstructions(memoryPath, dryRun);
         }
 
-        if (!options.ContainsKey("no-mcp"))
+        if (options.ContainsKey("hub"))
+        {
+            await RegisterHubAsync(exe, options.TryGetValue("hub-url", out var urls) ? urls.LastOrDefault() : null, dryRun, cancellationToken);
+        }
+        else if (!options.ContainsKey("no-mcp"))
         {
             await RegisterMcpServerAsync(exe, dryRun, cancellationToken);
         }
@@ -199,6 +208,67 @@ public sealed class ClaudeCodeCommands
         Console.WriteLine(addCode == 0
             ? $"MCP server '{McpServerName}' registered for all projects."
             : $"claude mcp add failed ({addCode}): {output.Trim()}\nRegister it manually with:\n  {manual}");
+    }
+
+    /// <summary>
+    /// The remote Attention Hub as the "attention" MCP server, replacing the local stdio one. Its headers come from
+    /// <c>hub-headers</c> at every connect, so the token stays in ~/.pat and each session sends its own Open link.
+    /// </summary>
+    private async Task RegisterHubAsync(string exe, string? hubUrl, bool dryRun, CancellationToken cancellationToken)
+    {
+        var mcpUrl = new Uri(Uri.TryCreate(hubUrl, UriKind.Absolute, out var given) ? given : HubClient.DefaultBaseUrl, "api/mcp").ToString();
+        var entry = new JsonObject
+        {
+            ["type"] = "http",
+            ["url"] = mcpUrl,
+            ["headersHelper"] = $"\"{exe}\" {HubHeadersVerb}",
+        }.ToJsonString();
+        string[] add = ["mcp", "add-json", "--scope", "user", McpServerName, entry];
+        if (dryRun)
+        {
+            Console.WriteLine($"Would replace the '{McpServerName}' MCP server with: claude {string.Join(' ', add.Select(Quote))}");
+            return;
+        }
+
+        var (removeCode, _) = await RunClaudeAsync(["mcp", "remove", "--scope", "user", McpServerName], cancellationToken);
+        if (removeCode is null)
+        {
+            Console.WriteLine($"Claude Code CLI not found on PATH. Register the hub with:\n  claude {string.Join(' ', add.Select(Quote))}");
+            return;
+        }
+
+        var (addCode, output) = await RunClaudeAsync(add, cancellationToken);
+        Console.WriteLine(addCode == 0
+            ? $"MCP server '{McpServerName}' now points at the Attention Hub ({mcpUrl})."
+            : $"claude mcp add-json failed ({addCode}): {output.Trim()}");
+        if (!File.Exists(HubToken.Default().Path))
+        {
+            Console.WriteLine($"No hub token yet: put it in {HubToken.Default().Path}.");
+        }
+    }
+
+    public const string HubHeadersVerb = "hub-headers";
+
+    /// <summary>
+    /// Claude Code's headersHelper for the hub: prints the bearer token, this machine's name and, inside the Claude desktop
+    /// app, a link back to the calling session.
+    /// </summary>
+    public static int PrintHubHeaders(TextWriter stdout, TextWriter stderr)
+    {
+        string token;
+        try
+        {
+            token = HubToken.Default().Read();
+        }
+        catch (HubException ex)
+        {
+            // Claude Code reports a failed helper and connects without headers; the message says which file is missing.
+            stderr.WriteLine($"attention hub-headers: {ex}");
+            return 1;
+        }
+
+        stdout.WriteLine(HubIdentity.Headers(token, Environment.MachineName, SessionLinks.FromEnvironment()).ToJsonString());
+        return 0;
     }
 
     /// <summary>Runs the Claude Code CLI; the exit code is null when it isn't installed.</summary>

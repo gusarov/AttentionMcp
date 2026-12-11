@@ -113,14 +113,16 @@ public sealed class HubMirrorTests : IDisposable
     [Fact]
     public void ClosedEvents_AndItemsMissingFromANewSnapshot_CloseTheLocalCopy()
     {
-        _mirror.Apply(Snapshot(Ask("a1"), Ask("a2"), Ask("a3")));
+        _mirror.Apply(Snapshot(Ask("a1"), Ask("a2"), Ask("a3"), Ask("a4")));
 
         _mirror.Apply(new HubEvent(2, HubEventType.Closed, [Ask("a1") with { Status = AttentionStatus.TimedOut, Choice = "Yes", Channel = "timeout" }]));
-        _mirror.Apply(new HubEvent(3, HubEventType.Snapshot, [Ask("a3")]));
+        _mirror.Apply(new HubEvent(3, HubEventType.Snapshot, [Ask("a3"), Ask("a4") with { Status = AttentionStatus.Answered, Choice = "No", Channel = "telegram" }]));
 
         Assert.Equal(AttentionStatus.TimedOut, _store.Get("a1")!.Response.Status);
         Assert.Equal(AttentionStatus.Cancelled, _store.Get("a2")!.Response.Status);
         Assert.Equal(AttentionStatus.Pending, _store.Get("a3")!.Response.Status);
+        Assert.Equal("No", _store.Get("a4")!.Response.Choice);
+        Assert.Equal("telegram", _store.Get("a4")!.Response.Channel);
     }
 
     [Fact]

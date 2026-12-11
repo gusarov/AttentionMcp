@@ -33,17 +33,24 @@ public sealed class HubMirror : IDisposable
         switch (hubEvent.Type)
         {
             case HubEventType.Snapshot:
-                var pending = hubEvent.Items.Where(i => i.Status == AttentionStatus.Pending).ToList();
-                var live = pending.Select(i => i.Id).ToHashSet(StringComparer.Ordinal);
-                foreach (var stale in _store.List(pendingOnly: true).Where(r => r.Request.Remote && !live.Contains(r.Request.Id)))
+                // The snapshot holds the pending items plus those closed in the last few minutes, with their outcome.
+                var known = hubEvent.Items.Select(i => i.Id).ToHashSet(StringComparer.Ordinal);
+                foreach (var stale in _store.List(pendingOnly: true).Where(r => r.Request.Remote && !known.Contains(r.Request.Id)))
                 {
-                    // Closed on the hub while this PC was disconnected; the outcome isn't in the snapshot.
+                    // Closed on the hub too long ago to be in the snapshot; the outcome is unknown here.
                     _store.ResolveRemote(stale.Request.Id, AttentionStatus.Cancelled, null, "Closed on another surface while this PC was offline.", "hub");
                 }
 
-                foreach (var item in pending)
+                foreach (var item in hubEvent.Items)
                 {
-                    Add(item);
+                    if (item.Status == AttentionStatus.Pending)
+                    {
+                        Add(item);
+                    }
+                    else
+                    {
+                        Close(item);
+                    }
                 }
 
                 break;

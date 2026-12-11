@@ -12,7 +12,12 @@ if (args.Length > 0 && CommandLine.Verbs.Contains(args[0], StringComparer.Ordina
 {
     using var cts = new CancellationTokenSource();
     Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
-    return await new CommandLine(client, serializer).RunAsync(args, cts.Token);
+    // With a hub token, scripts talk to the Attention Hub; otherwise to the local host over the pipe.
+    var token = AttentionMcp.Core.Hub.HubToken.Default();
+    var hub = File.Exists(token.Path)
+        ? new AttentionMcp.Core.Hub.HubClient(new HttpClient { Timeout = TimeSpan.FromSeconds(30) }, HubUrl(), token, serializer)
+        : null;
+    return await new CommandLine(client, serializer, hub).RunAsync(args, cts.Token);
 }
 
 var builder = Host.CreateApplicationBuilder(args);
@@ -36,3 +41,9 @@ builder.Services
 
 await builder.Build().RunAsync();
 return 0;
+
+// ATTENTION_HUB_URL overrides the hub, e.g. for a staging hub.
+static Uri HubUrl() =>
+    Uri.TryCreate(Environment.GetEnvironmentVariable("ATTENTION_HUB_URL"), UriKind.Absolute, out var url)
+        ? url
+        : AttentionMcp.Core.Hub.HubClient.DefaultBaseUrl;
