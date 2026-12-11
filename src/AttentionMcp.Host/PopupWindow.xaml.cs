@@ -202,7 +202,8 @@ public partial class PopupWindow : Window
         }
 
         Button? open = null;
-        open = AddButton("Open", primary: false, () =>
+        var web = _activator.IsWebOnly(_request);
+        open = AddButton(web ? "claude.ai" : "Open", primary: false, () =>
         {
             if (!_activator.TryActivate(_request))
             {
@@ -214,7 +215,9 @@ public partial class PopupWindow : Window
                 Respond(AttentionStatus.Acknowledged, null, null);
             }
         }, accent);
-        open.ToolTip = $"Switch to {(_request.Origin!.Agent is { Length: > 0 } agent ? agent : "the agent")}";
+        open.ToolTip = web
+            ? "The agent runs on another PC: open claude.ai and pick its session (Remote Control must be on there)"
+            : $"Switch to {(_request.Origin!.Agent is { Length: > 0 } agent ? agent : "the agent")}";
     }
 
     /// <summary>Lists options that have a reason (recommended ones starred) beneath the message body.</summary>

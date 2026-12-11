@@ -96,7 +96,7 @@ Local mode, the default, needs nothing else: agents on this PC reach you through
 What changes:
 
 - **Claude Code** connects to `<hub>/api/mcp` over Streamable HTTP. Its `headersHelper` is `AttentionMcp.Server hub-headers`, which runs at every connect and prints the bearer token, `X-Attention-Machine` (this PC's name) and, inside the Claude desktop app, `X-Attention-Agent-Link` (a `claude://code/continue?session=local_…` link back to the session). The token stays in `~/.pat`, not in Claude Code's config.
-- **The desktop app** becomes a hub notifier: it shows hub items with the usual popups, toasts and tray, and sends answers to the hub. An item closes only when the hub says so. If someone answered first, a notice says where. Dismissing a question only hides it on that PC. **Open** shows only on the PC the agent runs on. The local pipe keeps serving local agents.
+- **The desktop app** becomes a hub notifier: it shows hub items with the usual popups, toasts and tray, and sends answers to the hub. An item closes only when the hub says so. If someone answered first, a notice says where. Dismissing a question only hides it on that PC. **Open** on the PC the agent runs on switches to its session. On another PC, an item from Claude Code gets **claude.ai** instead: it opens claude.ai's list of Claude Code sessions, where the session can be picked if it has Remote Control on. Other agents get no button there. The local pipe keeps serving local agents.
 - **The CLI** (`notify`, `ask`, `cancel`, `list`) talks to the hub.
 - `ATTENTION_HUB_URL` overrides the saved URL, e.g. for a staging hub. To leave hub mode, run `install-claude-code` without `--hub`.
 

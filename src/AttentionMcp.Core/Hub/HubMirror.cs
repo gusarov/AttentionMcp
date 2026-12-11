@@ -105,10 +105,24 @@ public sealed class HubMirror : IDisposable
             Source = source,
             Session = item.Client.McpSession ?? "",
             CreatedAt = item.CreatedAt,
-            Origin = here && SessionLinks.IsAllowed(item.Client.AgentLink)
-                ? new AttentionOrigin { Agent = OriginProvider.Friendly(item.Client.Name ?? "agent"), SessionLink = item.Client.AgentLink }
-                : null,
+            Origin = OriginOf(item, here),
         };
+    }
+
+    /// <summary>
+    /// On the agent's own PC, its claude:// session link. On another PC, a Claude Code item (it sent a claude:// link, or its
+    /// client is Claude) gets claude.ai's session list, where its Remote Control session can be picked.
+    /// </summary>
+    private static AttentionOrigin? OriginOf(HubItem item, bool here)
+    {
+        var agent = OriginProvider.Friendly(item.Client.Name ?? "agent");
+        if (here)
+        {
+            return SessionLinks.IsAllowed(item.Client.AgentLink) ? new AttentionOrigin { Agent = agent, SessionLink = item.Client.AgentLink } : null;
+        }
+
+        var claude = SessionLinks.IsAllowed(item.Client.AgentLink) || (item.Client.Name?.Contains("claude", StringComparison.OrdinalIgnoreCase) ?? false);
+        return claude ? new AttentionOrigin { Agent = agent, WebLink = SessionLinks.ClaudeWeb } : null;
     }
 
     /// <summary>Sends a local answer; the hub's reply (or its <c>closed</c> event, whichever comes first) closes the request here.</summary>
