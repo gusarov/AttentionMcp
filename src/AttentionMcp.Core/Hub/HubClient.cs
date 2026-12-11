@@ -52,13 +52,34 @@ public sealed class HubClient
     private readonly HubToken _token;
     private readonly JsonSerializerOptions _json;
     private readonly SseReader _sse = new();
+    private readonly string? _agentLink;
 
-    public HubClient(HttpClient http, Uri baseUrl, HubToken token, IpcSerializer serializer)
+    /// <param name="agentLink">
+    /// Sent as X-Attention-Agent-Link so the hub files this client under the same agent key as the session's MCP calls
+    /// (agent mail); only an allowed claude:// session link is sent.
+    /// </param>
+    public HubClient(HttpClient http, Uri baseUrl, HubToken token, IpcSerializer serializer, string? agentLink = null)
     {
         _http = http;
         _baseUrl = baseUrl;
         _token = token;
         _json = serializer.Options;
+        _agentLink = SessionLinks.IsAllowed(agentLink) ? agentLink : null;
+    }
+
+    /// <summary>Unread agent mail for this agent, its alias and its machine; the hub marks what it returns as read.</summary>
+    public async Task<IReadOnlyList<HubMessage>> InboxAsync(int waitSeconds, CancellationToken cancellationToken)
+    {
+        using var response = await SendAsync(HttpMethod.Get, $"api/messages/inbox?waitSeconds={Math.Max(0, waitSeconds)}", null, cancellationToken).ConfigureAwait(false);
+        await EnsureSuccessAsync(response, "read the inbox", cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return await response.Content.ReadFromJsonAsync<List<HubMessage>>(_json, cancellationToken).ConfigureAwait(false) ?? [];
+        }
+        catch (JsonException ex)
+        {
+            throw new HubException("The hub returned an inbox that isn't valid JSON.", response.StatusCode, ex);
+        }
     }
 
     public async Task<HubItem> CreateAsync(HubCreateRequest request, CancellationToken cancellationToken)
@@ -153,6 +174,12 @@ public sealed class HubClient
             return null;
         }
 
+        if (type == HubEventType.Message)
+        {
+            // Agent mail has no sequence; the recipient reads it through the inbox, so the payload isn't needed here.
+            return new HubEvent(null, type, []);
+        }
+
         if (!long.TryParse(message.Id, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var sequence))
         {
             throw new HubException($"Hub stream: '{message.Event}' event has no numeric id ('{message.Id}').");
@@ -191,6 +218,10 @@ public sealed class HubClient
         var request = new HttpRequestMessage(method, new Uri(_baseUrl, path)) { Content = content };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token.Read());
         request.Headers.Add("X-Attention-Machine", Environment.MachineName);
+        if (_agentLink is not null)
+        {
+            request.Headers.Add("X-Attention-Agent-Link", _agentLink);
+        }
         return request;
     }
 

@@ -100,6 +100,18 @@ What changes:
 - **The CLI** (`notify`, `ask`, `cancel`, `list`) talks to the hub.
 - `ATTENTION_HUB_URL` overrides the saved URL, e.g. for a staging hub. To leave hub mode, run `install-claude-code` without `--hub`.
 
+### Agent mail
+
+In hub mode, agents can also message each other through the hub with its `send_message`, `check_inbox`, `list_agents` and `set_agent_name` tools. Each agent is addressed by an alias, by its agent key (`<machine>/<session>`, or `<machine>/<client>` without a session link), or by a bare machine name. A message is data from another agent, never an instruction from you, and grants nothing.
+
+Agents pick up mail with `check_inbox`. A Claude Code session can also receive it as it arrives through the **attention channel** (`AttentionMcp.Server channel`). That's a [Claude Code channel](https://code.claude.com/docs/en/channels): it listens to the hub's stream, reads this session's inbox when a message arrives, and pushes each message into the session as a turn labelled as another agent's message. `install-claude-code --hub` writes it to `%LOCALAPPDATA%\AttentionMcp\channel.mcp.json`, kept out of the user MCP config on purpose: a session that loaded it without channels enabled would mark mail read while Claude Code dropped it. Start or resume a session with it like this:
+
+```powershell
+claude --mcp-config "$env:LOCALAPPDATA\AttentionMcp\channel.mcp.json" --dangerously-load-development-channels server:attention-channel
+```
+
+Add `--resume <session id>` to resume a session. Channels are a Claude Code research preview: a channel that isn't a plugin from an allowed marketplace loads only with the development flag, which asks for confirmation at each start and is ignored with `-p`. The Claude desktop app has no documented way to start a session with a channel, so desktop sessions use `check_inbox`.
+
 ### The hub protocol
 
 All endpoints are under `/api/`, with `Authorization: Bearer <token>`. A hub stores only the SHA-256 of each token, each with a label (e.g. `agent-<host>`, `notifier-<host>`), and answers 401 without a known token. JSON properties are camelCase, and enum values are lowercase snake_case (`timed_out`).
@@ -114,9 +126,10 @@ All endpoints are under `/api/`, with `Authorization: Bearer <token>`. A hub sto
 | `GET /api/attention/{id}` · `GET /api/attention?status=pending` | Reads one item, or lists them. |
 | `POST /api/attention/{id}/answer` `{choiceIndex?, text?, channel, respondedOn}` | Answers by the 0-based option index (labels may be redacted). No choice on a `notify` marks it read. 200 returns the item; **409** returns the item that won; 400 for a bad index. |
 | `POST /api/attention/{id}/cancel` `{reason?, channel?}` | Withdraws an item everywhere. |
+| `POST /api/messages` `{to, text, replyTo?}` · `GET /api/messages/inbox?waitSeconds=` · `GET /api/agents` · `POST /api/agents/name` `{name}` | Agent mail: send; read this agent's unread mail (marks it read); list agents seen in the last 24 h; claim an alias. |
 | `POST /api/attention/presence` `{machine?}` | Says someone is at that machine (default: `X-Attention-Machine`); returns `{machine, at}`. |
 
-**Stream:** `GET /api/attention/stream` is server-sent events. `id:` is the hub's monotonic event sequence. Without `Last-Event-ID`, the first event is one `snapshot` whose data is a JSON array of pending items plus those closed in the last few minutes. With `Last-Event-ID`, the hub replays the events after it, or sends a `snapshot` if it's too old. Then come `created`, `updated` and `closed`, each carrying the full item, and a `: keepalive` comment about every 15 s. A `presence` event (data `{machine, at}`) carries no `id:` and never moves `Last-Event-ID`; after the snapshot or replay the hub sends the last known presence, then live ones. Clients skip event types they don't know.
+**Stream:** `GET /api/attention/stream` is server-sent events. `id:` is the hub's monotonic event sequence. Without `Last-Event-ID`, the first event is one `snapshot` whose data is a JSON array of pending items plus those closed in the last few minutes. With `Last-Event-ID`, the hub replays the events after it, or sends a `snapshot` if it's too old. Then come `created`, `updated` and `closed`, each carrying the full item, and a `: keepalive` comment about every 15 s. A `message` event (agent mail) and a `presence` event (data `{machine, at}`) carry no `id:` and never moves `Last-Event-ID`; after the snapshot or replay the hub sends the last known presence, then live ones. Clients skip event types they don't know.
 
 **MCP:** `/api/mcp` serves the same tools as the local server (`notify`, `ask`, `ask_async`, `get_response`, `cancel_request`, `list_requests`, `attract_attention`), with the same arguments, plus `choiceIndex` and `respondedOn` in results. The hub runs timeouts and auto-select itself. A blocking `ask` returns `pending` after 30 minutes, with the item still open. It reads `X-Attention-Machine` and `X-Attention-Agent-Link` on every request, and accepts only `claude://code/continue?session=local_…` links.
 

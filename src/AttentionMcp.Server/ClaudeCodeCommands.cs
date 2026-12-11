@@ -124,6 +124,7 @@ public sealed class ClaudeCodeCommands
             if (!options.ContainsKey("no-mcp"))
             {
                 await RegisterHubAsync(exe, hubConfig, dryRun, cancellationToken);
+                WriteChannelConfig(exe, dryRun);
             }
         }
         else
@@ -133,6 +134,7 @@ public sealed class ClaudeCodeCommands
             if (leavingHub && !dryRun)
             {
                 File.Delete(HubConfig.FilePath);
+                File.Delete(ChannelConfigPath);
                 Console.WriteLine($"Hub mode turned off ({HubConfig.FilePath} removed).");
             }
 
@@ -289,6 +291,35 @@ public sealed class ClaudeCodeCommands
     }
 
     public const string HubHeadersVerb = "hub-headers";
+
+    /// <summary>
+    /// The agent-mail channel lives in its own MCP config, not in the user's: a session that loads it without channels
+    /// enabled would read mail (marking it read) while Claude Code silently drops the pushes.
+    /// </summary>
+    public static string ChannelConfigPath { get; } = Path.Combine(Path.GetDirectoryName(HubConfig.FilePath)!, "channel.mcp.json");
+
+    private static void WriteChannelConfig(string exe, bool dryRun)
+    {
+        var config = new JsonObject
+        {
+            ["mcpServers"] = new JsonObject
+            {
+                [ChannelServer.ServerName] = new JsonObject { ["command"] = exe, ["args"] = new JsonArray(ChannelServer.Verb) },
+            },
+        };
+        var start = $"claude --mcp-config \"{ChannelConfigPath}\" --dangerously-load-development-channels server:{ChannelServer.ServerName}";
+        if (dryRun)
+        {
+            Console.WriteLine($"Would write {ChannelConfigPath} for the agent-mail channel.");
+        }
+        else
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(ChannelConfigPath)!);
+            File.WriteAllText(ChannelConfigPath, config.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + Environment.NewLine);
+        }
+
+        Console.WriteLine($"Agent mail arrives by itself in sessions started with:\n  {start}\n(add --resume <id> to resume one; other sessions use check_inbox).");
+    }
 
     /// <summary>
     /// Claude Code's headersHelper for the hub: prints the bearer token, this machine's name and, inside the Claude desktop
