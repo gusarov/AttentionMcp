@@ -86,6 +86,12 @@ public sealed record AttentionRequest
     /// </summary>
     public bool Automatic { get; init; }
 
+    /// <summary>
+    /// Mirrored from the Attention Hub: its id and creation time are the hub's, timeouts run on the hub, and an answer
+    /// given here goes to the hub (<see cref="AttentionRequestStore.RemoteAnswered"/>) instead of resolving it locally.
+    /// </summary>
+    public bool Remote { get; init; }
+
     /// <summary>The agent and its process ancestry, so the user can jump back to the agent's window.</summary>
     public AttentionOrigin? Origin { get; init; }
 
@@ -118,3 +124,6 @@ public sealed record AttentionResponse
 }
 
 public sealed record AttentionRecord(AttentionRequest Request, AttentionResponse Response);
+
+/// <summary>A local answer to a hub-mirrored request, to be sent to the hub.</summary>
+public sealed record RemoteAnswer(AttentionRecord Record, AttentionStatus Status, string? Choice, string? Text, string Channel);

@@ -26,6 +26,7 @@ public sealed partial class TrayIcon : IDisposable
     private readonly ToolStripMenuItem _releaseHeld;
     private readonly LoopGuard _guard;
     private HistoryWindow? _historyWindow;
+    private string? _hubStatus;
     private IntPtr _iconHandle;
 
     public TrayIcon(
@@ -114,6 +115,13 @@ public sealed partial class TrayIcon : IDisposable
 
     private void OnStoreChanged(object? sender, EventArgs e) => _dispatcher.BeginInvoke(Refresh);
 
+    /// <summary>Shown in the tooltip and menu header, e.g. "Hub: connected" or "Hub: offline (401)"; null when not using the hub.</summary>
+    public void SetHubStatus(string? status) => _dispatcher.BeginInvoke(() =>
+    {
+        _hubStatus = status;
+        Refresh();
+    });
+
     private void OnPrimaryClick()
     {
         if (_store.List(pendingOnly: true).Any(r => r.Request.Kind == AttentionKind.Ask))
@@ -169,7 +177,7 @@ public sealed partial class TrayIcon : IDisposable
 
         _releaseHeld.Text = held > 0 ? $"Release all held sessions ({held} call(s) held)" : "Release all held sessions";
         _header.Text = $"Attention MCP — {summary}";
-        var tip = $"Attention MCP\n{summary}" + (_settings.Current.DoNotDisturb ? "\nDo not disturb" : "");
+        var tip = $"Attention MCP\n{summary}" + (_settings.Current.DoNotDisturb ? "\nDo not disturb" : "") + (_hubStatus is null ? "" : $"\n{_hubStatus}");
         _icon.Text = tip.Length > 127 ? tip[..127] : tip;
 
         var color = asks > 0

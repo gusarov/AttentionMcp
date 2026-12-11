@@ -17,6 +17,9 @@ public sealed class HostSettings
     /// </summary>
     public bool AutomaticNotices { get; set; }
 
+    /// <summary>The Attention Hub; used when its token file (~/.pat/q.gusarov.com@attention) exists.</summary>
+    public string HubUrl { get; set; } = "https://q.gusarov.com/";
+
     public int NotifyAutoHideSeconds { get; set; } = 12;
 
     public int PersistentReminderSeconds { get; set; } = 45;

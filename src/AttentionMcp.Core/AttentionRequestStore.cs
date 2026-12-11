@@ -36,6 +36,15 @@ public sealed class AttentionRequestStore : IDisposable
 
     public event EventHandler? Changed;
 
+    /// <summary>
+    /// Someone answered a <see cref="AttentionRequest.Remote"/> request on this PC. The request stays pending until the hub
+    /// closes it (<see cref="ResolveRemote"/>), since another surface may have answered first.
+    /// </summary>
+    public event EventHandler<RemoteAnswer>? RemoteAnswered;
+
+    /// <summary>Channels a person answers on here; only these are forwarded to the hub.</summary>
+    public static readonly IReadOnlySet<string> LocalSurfaces = new HashSet<string>(StringComparer.Ordinal) { "popup", "toast", "tray" };
+
     public int PendingCount
     {
         get
@@ -53,7 +62,7 @@ public sealed class AttentionRequestStore : IDisposable
         var normalized = request with
         {
             Id = string.IsNullOrWhiteSpace(request.Id) ? Guid.NewGuid().ToString("N")[..12] : request.Id,
-            CreatedAt = now,
+            CreatedAt = request.Remote && request.CreatedAt != default ? request.CreatedAt : now,
             TimeoutSeconds = Math.Clamp(request.TimeoutSeconds, 0, MaxTimeoutSeconds),
         };
         var entry = new Entry(normalized);
@@ -112,7 +121,7 @@ public sealed class AttentionRequestStore : IDisposable
             return record;
         }
 
-        if (normalized.TimeoutSeconds > 0)
+        if (normalized.TimeoutSeconds > 0 && !normalized.Remote)
         {
             entry.Timer = _time.CreateTimer(
                 _ => TryResolve(normalized.Id, AttentionStatus.TimedOut, normalized.DefaultOption, null, "timeout"),
@@ -126,6 +135,10 @@ public sealed class AttentionRequestStore : IDisposable
         return record;
     }
 
+    /// <summary>
+    /// Resolves a local request. For a <see cref="AttentionRequest.Remote"/> one, an answer from a local surface is raised as
+    /// <see cref="RemoteAnswered"/> instead (dismissing an ask only hides it here); other channels leave it alone.
+    /// </summary>
     public bool TryResolve(string id, AttentionStatus status, string? choice, string? text, string channel)
     {
         if (status == AttentionStatus.Pending)
@@ -133,6 +146,37 @@ public sealed class AttentionRequestStore : IDisposable
             throw new ArgumentException("Cannot resolve a request to Pending.", nameof(status));
         }
 
+        AttentionRecord? remote;
+        lock (_gate)
+        {
+            remote = _entries.TryGetValue(id, out var found) && found.Request.Remote ? found.ToRecord() : null;
+        }
+
+        if (remote is not null)
+        {
+            if (remote.Response.Status != AttentionStatus.Pending || !LocalSurfaces.Contains(channel))
+            {
+                return false;
+            }
+
+            // Closing an ask's popup here must not take the question away from the other surfaces.
+            if (!(status == AttentionStatus.Dismissed && remote.Request.Kind == AttentionKind.Ask))
+            {
+                RemoteAnswered?.Invoke(this, new RemoteAnswer(remote, status, choice, text, channel));
+            }
+
+            return true;
+        }
+
+        return Resolve(id, status, choice, text, channel);
+    }
+
+    /// <summary>Applies the hub's outcome to a mirrored request.</summary>
+    public bool ResolveRemote(string id, AttentionStatus status, string? choice, string? text, string channel) =>
+        status != AttentionStatus.Pending && Resolve(id, status, choice, text, channel);
+
+    private bool Resolve(string id, AttentionStatus status, string? choice, string? text, string channel)
+    {
         Entry? entry;
         AttentionRecord record;
         lock (_gate)
@@ -227,6 +271,13 @@ public sealed class AttentionRequestStore : IDisposable
                 }
 
                 var response = record.Response;
+
+                // The hub's snapshot brings pending mirrored items back with their current state.
+                if (response.Status == AttentionStatus.Pending && record.Request.Remote)
+                {
+                    continue;
+                }
+
                 if (response.Status == AttentionStatus.Pending && record.Request.Kind == AttentionKind.Ask)
                 {
                     response = response with

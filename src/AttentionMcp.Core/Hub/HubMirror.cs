@@ -1,0 +1,177 @@
+using System.Diagnostics;
+
+namespace AttentionMcp.Core.Hub;
+
+/// <summary>
+/// Keeps the local store in step with the hub: stream events add and close mirrored requests, and answers given on this PC
+/// go to the hub. A mirrored request closes here only when the hub says so, since another surface may answer first.
+/// </summary>
+public sealed class HubMirror : IDisposable
+{
+    private readonly AttentionRequestStore _store;
+    private readonly HubClient _client;
+    private readonly string _machine;
+
+    public HubMirror(AttentionRequestStore store, HubClient client, string machine)
+    {
+        _store = store;
+        _client = client;
+        _machine = machine;
+        _store.RemoteAnswered += OnRemoteAnswered;
+    }
+
+    /// <summary>Another surface answered first; the item carries the winning answer.</summary>
+    public event EventHandler<HubItem>? AnsweredElsewhere;
+
+    /// <summary>An answer given here didn't reach the hub; the request is still pending.</summary>
+    public event EventHandler<RemoteAnswerFailure>? AnswerFailed;
+
+    public void Dispose() => _store.RemoteAnswered -= OnRemoteAnswered;
+
+    public void Apply(HubEvent hubEvent)
+    {
+        switch (hubEvent.Type)
+        {
+            case HubEventType.Snapshot:
+                var pending = hubEvent.Items.Where(i => i.Status == AttentionStatus.Pending).ToList();
+                var live = pending.Select(i => i.Id).ToHashSet(StringComparer.Ordinal);
+                foreach (var stale in _store.List(pendingOnly: true).Where(r => r.Request.Remote && !live.Contains(r.Request.Id)))
+                {
+                    // Closed on the hub while this PC was disconnected; the outcome isn't in the snapshot.
+                    _store.ResolveRemote(stale.Request.Id, AttentionStatus.Cancelled, null, "Closed on another surface while this PC was offline.", "hub");
+                }
+
+                foreach (var item in pending)
+                {
+                    Add(item);
+                }
+
+                break;
+
+            case HubEventType.Created or HubEventType.Updated:
+                foreach (var item in hubEvent.Items)
+                {
+                    if (item.Status == AttentionStatus.Pending)
+                    {
+                        Add(item);
+                    }
+                    else
+                    {
+                        Close(item);
+                    }
+                }
+
+                break;
+
+            case HubEventType.Closed:
+                foreach (var item in hubEvent.Items)
+                {
+                    Close(item);
+                }
+
+                break;
+        }
+    }
+
+    /// <summary>The local request for a hub item. Open is offered only on the PC the agent runs on.</summary>
+    public AttentionRequest ToRequest(HubItem item)
+    {
+        var here = string.Equals(item.Client.Machine, _machine, StringComparison.OrdinalIgnoreCase);
+        var source = string.IsNullOrEmpty(item.Client.Machine) || here ? item.Source : $"{item.Source} · {item.Client.Machine}";
+        var attract = item.Kind == HubItemKind.Attract;
+
+        return new AttentionRequest
+        {
+            Id = item.Id,
+            Remote = true,
+            Kind = item.Kind == HubItemKind.Notify ? AttentionKind.Notify : AttentionKind.Ask,
+            Title = item.Title,
+            Message = item.Message,
+            Level = attract ? AttentionLevel.Urgent : item.Level,
+            Persistent = attract,
+            Options = item.Options,
+            Recommended = item.Recommended,
+            OptionReasons = item.OptionReasons,
+            AllowFreeText = item.AllowFreeText,
+            DefaultOption = item.DefaultOption,
+            TimeoutSeconds = item.TimeoutSeconds,
+            Source = source,
+            Session = item.Client.McpSession ?? "",
+            CreatedAt = item.CreatedAt,
+            Origin = here && SessionLinks.IsAllowed(item.Client.AgentLink)
+                ? new AttentionOrigin { Agent = OriginProvider.Friendly(item.Client.Name ?? "agent"), SessionLink = item.Client.AgentLink }
+                : null,
+        };
+    }
+
+    /// <summary>Sends a local answer; the hub's reply (or its <c>closed</c> event, whichever comes first) closes the request here.</summary>
+    public async Task AnswerAsync(RemoteAnswer answer, CancellationToken cancellationToken)
+    {
+        var request = answer.Record.Request;
+        var index = answer.Choice is null ? -1 : IndexOf(request.Options, answer.Choice);
+        var body = new HubAnswer
+        {
+            ChoiceIndex = index >= 0 ? index : null,
+            Text = answer.Text,
+            Channel = answer.Channel == "toast" ? "toast" : "popup",
+            RespondedOn = _machine,
+        };
+
+        HubAnswerResult result;
+        try
+        {
+            result = await _client.AnswerAsync(request.Id, body, cancellationToken).ConfigureAwait(false);
+        }
+        catch (HubException ex)
+        {
+            // Tolerable: the request stays pending here and on the hub; the UI offers it again.
+            Trace.TraceWarning($"Hub answer for {request.Id} failed: {ex}");
+            AnswerFailed?.Invoke(this, new RemoteAnswerFailure(answer, ex));
+            return;
+        }
+
+        Close(result.Item);
+        if (!result.Won)
+        {
+            AnsweredElsewhere?.Invoke(this, result.Item);
+        }
+    }
+
+    /// <summary>"telegram", "popup on WORK-PC", "timeout"… for history and the answered-elsewhere notice.</summary>
+    public static string Where(HubItem item) =>
+        item.RespondedOn is { Length: > 0 } machine ? $"{item.Channel ?? "hub"} on {machine}" : item.Channel ?? "hub";
+
+    private void Add(HubItem item)
+    {
+        if (_store.Get(item.Id) is null)
+        {
+            _store.Submit(ToRequest(item));
+        }
+    }
+
+    private void Close(HubItem item)
+    {
+        if (item.Status != AttentionStatus.Pending)
+        {
+            _store.ResolveRemote(item.Id, item.Status, item.Choice, item.Text, Where(item));
+        }
+    }
+
+    private void OnRemoteAnswered(object? sender, RemoteAnswer answer) =>
+        _ = AnswerAsync(answer, CancellationToken.None);
+
+    private static int IndexOf(IReadOnlyList<string> options, string choice)
+    {
+        for (var i = 0; i < options.Count; i++)
+        {
+            if (string.Equals(options[i], choice, StringComparison.Ordinal))
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+}
+
+public sealed record RemoteAnswerFailure(RemoteAnswer Answer, HubException Error);
