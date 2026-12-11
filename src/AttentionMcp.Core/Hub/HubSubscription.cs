@@ -47,7 +47,11 @@ public sealed class HubSubscription
                     }
 
                     failures = 0;
-                    LastSequence = hubEvent.Sequence;
+                    if (hubEvent.Sequence is { } sequence)
+                    {
+                        LastSequence = sequence;
+                    }
+
                     EventReceived?.Invoke(this, hubEvent);
                 }
             }
