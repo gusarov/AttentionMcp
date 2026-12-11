@@ -92,7 +92,7 @@ public partial class App : Application
     /// </summary>
     private void StartHub(SettingsStore settings, IpcSerializer serializer)
     {
-        var token = HubToken.Default();
+        var token = HubToken.Notifier();
         if (!File.Exists(token.Path) || !Uri.TryCreate(settings.Current.HubUrl, UriKind.Absolute, out var hubUrl))
         {
             return;

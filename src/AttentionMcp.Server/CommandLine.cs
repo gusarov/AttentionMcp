@@ -47,7 +47,7 @@ public sealed class CommandLine
 
             case "cancel":
                 var id = Single(options, "id") ?? throw new ArgumentException("--id is required.");
-                await hub.CancelAsync(id, cancellationToken);
+                await hub.CancelAsync(id, Single(options, "reason"), "agent", cancellationToken);
                 Console.WriteLine(_serializer.Serialize(await hub.GetAsync(id, cancellationToken)));
                 return 0;
 
