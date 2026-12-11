@@ -105,6 +105,7 @@ public sealed class HubClientTests : IDisposable
     public async Task Stream_ParsesSnapshotAndItemEvents_AndSkipsKeepalivesAndUnknownEvents()
     {
         _hub.Reply = _ => Sse(
+            ": connected\n\n" +
             $"id: 7\nevent: snapshot\ndata: [{Item("a1", "pending")},{Item("a2", "pending")}]\n\n" +
             ": keepalive\n\n" +
             "id: 8\nevent: future_thing\ndata: {}\n\n" +

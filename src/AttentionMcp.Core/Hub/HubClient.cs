@@ -25,9 +25,14 @@ public sealed class HubToken
         Path = path;
     }
 
-    /// <summary>~/.pat/q.gusarov.com@attention: the ~/.pat convention names the file after the URL and scope.</summary>
-    public static HubToken Default() => new(System.IO.Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".pat", "q.gusarov.com@attention"));
+    /// <summary>~/.pat/q.gusarov.com@attention, the agent token: the ~/.pat convention names the file after the URL and scope.</summary>
+    public static HubToken Default() => InPat("q.gusarov.com@attention");
+
+    /// <summary>~/.pat/q.gusarov.com@attention-notifier, the desktop notifier's own token.</summary>
+    public static HubToken Notifier() => InPat("q.gusarov.com@attention-notifier");
+
+    private static HubToken InPat(string name) => new(System.IO.Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".pat", name));
 
     public string Path { get; }
 
@@ -107,9 +112,10 @@ public sealed class HubClient
         return new HubAnswerResult(true, await ReadItemAsync(response, cancellationToken).ConfigureAwait(false));
     }
 
-    public async Task CancelAsync(string id, CancellationToken cancellationToken)
+    public async Task CancelAsync(string id, string? reason, string channel, CancellationToken cancellationToken)
     {
-        using var response = await SendAsync(HttpMethod.Post, $"api/attention/{Uri.EscapeDataString(id)}/cancel", null, cancellationToken).ConfigureAwait(false);
+        var body = JsonContent.Create(new { reason, channel }, options: _json);
+        using var response = await SendAsync(HttpMethod.Post, $"api/attention/{Uri.EscapeDataString(id)}/cancel", body, cancellationToken).ConfigureAwait(false);
         await EnsureSuccessAsync(response, $"cancel item {id}", cancellationToken).ConfigureAwait(false);
     }
 

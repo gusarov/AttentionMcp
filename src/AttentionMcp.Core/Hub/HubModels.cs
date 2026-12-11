@@ -60,6 +60,9 @@ public sealed record HubItem
 
     public DateTimeOffset CreatedAt { get; init; }
 
+    /// <summary>When the hub closes the item by itself (timeout, or 24 h for a notify).</summary>
+    public DateTimeOffset? ExpiresAt { get; init; }
+
     public AttentionStatus Status { get; init; }
 
     public string? Choice { get; init; }
