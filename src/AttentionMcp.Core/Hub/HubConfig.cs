@@ -7,7 +7,8 @@ namespace AttentionMcp.Core.Hub;
 /// Hub mode is opt-in: it is on only when a hub URL is configured (by <c>install-claude-code --hub --hub-url URL</c>, or
 /// ATTENTION_HUB_URL) and the matching token file exists. Without both, everything stays local.
 /// </summary>
-public sealed record HubConfig(Uri Url)
+/// <param name="PatDirectory">Where token files live; ~/.pat when null.</param>
+public sealed record HubConfig(Uri Url, string? PatDirectory = null)
 {
     public const string UrlVariable = "ATTENTION_HUB_URL";
 
@@ -69,5 +70,6 @@ public sealed record HubConfig(Uri Url)
     }
 
     private HubToken Token(string scope) => new(Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".pat", $"{Url.Authority}@{scope}"));
+        PatDirectory ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".pat"),
+        $"{Url.Authority}@{scope}"));
 }

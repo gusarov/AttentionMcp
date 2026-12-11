@@ -11,7 +11,7 @@ namespace AttentionMcp.Server;
 /// </summary>
 public sealed class CommandLine
 {
-    public static readonly string[] Verbs = ["notify", "ask", "cancel", "list", "ping", "stop-host", "claude-hook", ClaudeCodeCommands.HubHeadersVerb, "install-claude-code", "uninstall-claude-code", "help", "--help", "-h"];
+    public static readonly string[] Verbs = ["notify", "ask", "cancel", "list", "ping", "stop-host", "claude-hook", ClaudeCodeCommands.HubHeadersVerb, "hub-token", "install-claude-code", "uninstall-claude-code", "help", "--help", "-h"];
 
     private readonly AttentionClient _client;
     private readonly IpcSerializer _serializer;
@@ -136,6 +136,9 @@ public sealed class CommandLine
                     Console.WriteLine("pong");
                     return 0;
 
+                case "hub-token":
+                    return IssueHubTokens(options);
+
                 case "install-claude-code":
                     return await new ClaudeCodeCommands(_client).InstallAsync(options, cancellationToken);
 
@@ -164,6 +167,34 @@ public sealed class CommandLine
             Console.Error.WriteLine(ex.Message);
             return 1;
         }
+    }
+
+    /// <summary>Creates this machine's hub tokens where missing and prints what the hub's admin registers.</summary>
+    private static int IssueHubTokens(Dictionary<string, List<string>> options)
+    {
+        var config = HubConfig.Parse(Single(options, "hub-url")) is { } url
+            ? new HubConfig(url)
+            : HubConfig.Load() ?? throw new ArgumentException("--hub-url <https://your-hub/> is required.");
+
+        var tokens = new HubTokenIssuer().Ensure(config, Environment.MachineName);
+        foreach (var token in tokens)
+        {
+            Console.Error.WriteLine($"{(token.Created ? "Created" : "Kept existing")} {token.Path}");
+        }
+
+        foreach (var token in tokens)
+        {
+            Console.WriteLine($"{token.Label} {token.Sha256}");
+        }
+
+        Console.Error.WriteLine(
+            $"""
+
+            Send the lines above to the admin of {config.Url}. They hold no secret: the tokens stay in the files.
+            Once the admin confirms, finish with:
+              AttentionMcp.Server install-claude-code --hub --hub-url {config.Url}
+            """);
+        return 0;
     }
 
     private async Task<AttentionResponse> Submit(AttentionRequest request, CancellationToken cancellationToken) =>
@@ -275,6 +306,9 @@ public sealed class CommandLine
                                    the local stdio server (default), or with --hub an Attention Hub (--hub-url is needed the first
                                    time and is saved; headers come from hub-headers). --local switches back to local mode
                                    Hooks (permission popups, turn end, idle) are installed only with --hooks, and removed otherwise
+        AttentionMcp.Server hub-token --hub-url URL
+                                   creates this PC's hub tokens (~/.pat/<hub host>@attention and @attention-notifier) where
+                                   missing, never overwriting, and prints only "<label> <sha256>" lines for the hub's admin
         AttentionMcp.Server hub-headers   headersHelper for the hub: prints Authorization, X-Attention-Machine and X-Attention-Agent-Link
         AttentionMcp.Server uninstall-claude-code [--no-mcp] [--settings PATH]
         AttentionMcp.Server claude-hook   Claude Code hook handler (reads the hook JSON on stdin)
