@@ -278,7 +278,7 @@ public sealed class SkillBodyTests
         var body = new ClaudeCodeInstructions().BodyOf(skill);
 
         Assert.StartsWith("---", skill);
-        Assert.StartsWith("# Attention (q.gusarov.com hub)", body);
+        Assert.StartsWith("# Attention (Attention MCP)", body);
         Assert.DoesNotContain("description:", body);
     }
 }

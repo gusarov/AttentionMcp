@@ -25,15 +25,6 @@ public sealed class HubToken
         Path = path;
     }
 
-    /// <summary>~/.pat/q.gusarov.com@attention, the agent token: the ~/.pat convention names the file after the URL and scope.</summary>
-    public static HubToken Default() => InPat("q.gusarov.com@attention");
-
-    /// <summary>~/.pat/q.gusarov.com@attention-notifier, the desktop notifier's own token.</summary>
-    public static HubToken Notifier() => InPat("q.gusarov.com@attention-notifier");
-
-    private static HubToken InPat(string name) => new(System.IO.Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".pat", name));
-
     public string Path { get; }
 
     /// <exception cref="HubException">The file is missing, unreadable or empty.</exception>
@@ -56,8 +47,6 @@ public sealed class HubToken
 /// <summary>REST and SSE client of the Attention Hub (qServer docs/attention-hub.md); every path is under /api/attention.</summary>
 public sealed class HubClient
 {
-    public static readonly Uri DefaultBaseUrl = new("https://q.gusarov.com/");
-
     private readonly HttpClient _http;
     private readonly Uri _baseUrl;
     private readonly HubToken _token;

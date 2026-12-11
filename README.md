@@ -83,6 +83,44 @@ $a = '<repo>\dist\AttentionMcp.Server.exe'
 & $a cancel --id <id> ; & $a list --pending ; & $a ping --start ; & $a stop-host
 ```
 
+## Hub mode
+
+Local mode, the default, needs nothing else: agents on this PC reach you through popups on this PC. **Hub mode** is opt-in: agents on any machine (PCs, cloud sessions, a phone) call one remote *Attention Hub*, and every surface subscribed to it shows the item at once: the desktop app on each of your PCs, a chat bot on your phone, and so on. The first answer anywhere wins and closes the item everywhere. The hub is an open protocol, described below, that anyone can host; this repository is a client of it, not a hub.
+
+### Opting in
+
+1. Get two tokens from your hub's operator: one for agents and one for this PC's desktop notifier. Put them in `~/.pat/<hub host>@attention` and `~/.pat/<hub host>@attention-notifier` (for `https://hub.example.com/`, that's `~/.pat/hub.example.com@attention`).
+2. Run `AttentionMcp.Server install-claude-code --hub --hub-url https://hub.example.com/`. It saves the URL in `%LOCALAPPDATA%\AttentionMcp\hub.json`, replaces the local `attention` MCP server with the hub's `/api/mcp`, and writes the hub variant of the guidance into `CLAUDE.md`.
+3. Restart the desktop app (`AttentionMcp.Server stop-host`, then `AttentionMcp.Server ping --start`) and open Claude Code sessions.
+
+What changes:
+
+- **Claude Code** connects to `<hub>/api/mcp` over Streamable HTTP. Its `headersHelper` is `AttentionMcp.Server hub-headers`, which runs at every connect and prints the bearer token, `X-Attention-Machine` (this PC's name) and, inside the Claude desktop app, `X-Attention-Agent-Link` (a `claude://code/continue?session=local_…` link back to the session). The token stays in `~/.pat`, not in Claude Code's config.
+- **The desktop app** becomes a hub notifier: it shows hub items with the usual popups, toasts and tray, and sends answers to the hub. An item closes only when the hub says so. If someone answered first, a notice says where. Dismissing a question only hides it on that PC. **Open** shows only on the PC the agent runs on. The local pipe keeps serving local agents.
+- **The CLI** (`notify`, `ask`, `cancel`, `list`) talks to the hub.
+- `ATTENTION_HUB_URL` overrides the saved URL, e.g. for a staging hub. To leave hub mode, run `install-claude-code` without `--hub`.
+
+### The hub protocol
+
+All endpoints are under `/api/`, with `Authorization: Bearer <token>`. A hub stores only the SHA-256 of each token, each with a label (e.g. `agent-<host>`, `notifier-<host>`), and answers 401 without a known token. JSON properties are camelCase, and enum values are lowercase snake_case (`timed_out`).
+
+**Item:** `id`, `kind` (`notify` | `ask` | `attract`), `title`, `message` (light markdown), `level` (`info` | `success` | `warning` | `urgent`), `options[]`, `recommended[]`, `optionReasons{}`, `allowFreeText`, `timeoutSeconds`, `autoSelectRecommended`, `defaultOption`, `source`, `client{name, version, tokenLabel, mcpSession, machine, agentLink}`, `createdAt`, `expiresAt`, `status` (`pending` | `answered` | `acknowledged` | `dismissed` | `timed_out` | `cancelled`), `choice`, `choiceIndex`, `text`, `channel`, `respondedOn`, `respondedAt`.
+
+**REST:**
+
+| Call | Does |
+|---|---|
+| `POST /api/attention` | Creates an item from the tool arguments; returns the item. |
+| `GET /api/attention/{id}` · `GET /api/attention?status=pending` | Reads one item, or lists them. |
+| `POST /api/attention/{id}/answer` `{choiceIndex?, text?, channel, respondedOn}` | Answers by the 0-based option index (labels may be redacted). No choice on a `notify` marks it read. 200 returns the item; **409** returns the item that won; 400 for a bad index. |
+| `POST /api/attention/{id}/cancel` `{reason?, channel?}` | Withdraws an item everywhere. |
+
+**Stream:** `GET /api/attention/stream` is server-sent events. `id:` is the hub's monotonic event sequence. Without `Last-Event-ID`, the first event is one `snapshot` whose data is a JSON array of pending items plus those closed in the last few minutes. With `Last-Event-ID`, the hub replays the events after it, or sends a `snapshot` if it's too old. Then come `created`, `updated` and `closed`, each carrying the full item, and a `: keepalive` comment about every 15 s. Clients skip event types they don't know.
+
+**MCP:** `/api/mcp` serves the same tools as the local server (`notify`, `ask`, `ask_async`, `get_response`, `cancel_request`, `list_requests`, `attract_attention`), with the same arguments, plus `choiceIndex` and `respondedOn` in results. The hub runs timeouts and auto-select itself. A blocking `ask` returns `pending` after 30 minutes, with the item still open. It reads `X-Attention-Machine` and `X-Attention-Agent-Link` on every request, and accepts only `claude://code/continue?session=local_…` links.
+
+**Rules:** the first answer wins (one conditional update from `pending`), and every other surface closes on `closed`. A `notify` closes when read on any surface, or expires after 24 h. The hub applies the [loop guard](#loop-guard) limits per token and MCP session.
+
 ## Requirements
 
 Windows 10 1809 or later, and the [.NET 10 SDK](https://dotnet.microsoft.com/download) to build it.
@@ -115,9 +153,7 @@ It runs `claude mcp add --transport stdio --scope user attention -- <path>` (or 
 | `Notification` | A notification when Claude is waiting for your input or needs an answer in a dialog. With `--no-permissions`, it also covers permission prompts. |
 | `Stop` | A "Claude finished" notification with the start of Claude's final message. Off unless *Claude Code hook popups* is ticked in the tray menu, like every hook popup; even then skipped when Claude already sent its own notification that turn, and a newer one replaces the session's last. |
 
-Options: `--hub` (register the remote Attention Hub, `https://q.gusarov.com/api/mcp` or `--hub-url`, as the `attention` MCP server instead of the local one; Claude Code gets its headers from `AttentionMcp.Server hub-headers`, which reads the token from `~/.pat/q.gusarov.com@attention` and adds this PC's name and, in the Claude desktop app, a link back to the session), `--hooks` (install the hooks below; without it they are removed, since hook popups are not the model's choice), `--no-permissions` / `--no-stop` (with `--hooks`, leave those hooks out), `--no-instructions` (no CLAUDE.md guidance, and removes an earlier block), `--no-mcp` (no MCP registration), `--settings <path>` (e.g. a project's `.claude/settings.json`), `--dry-run` (print the result, change nothing). `uninstall-claude-code` removes the hooks, the guidance block and the MCP server registration.
-
-With the notifier token in `~/.pat/q.gusarov.com@attention-notifier`, the desktop app mirrors the hub (questions from every PC and Telegram; answers go back to the hub). With the agent token in `~/.pat/q.gusarov.com@attention`, the `notify` / `ask` / `cancel` / `list` commands talk to the hub (`ATTENTION_HUB_URL` overrides its address).
+Options: `--hub --hub-url <url>` (opt in to [hub mode](#hub-mode): register an Attention Hub as the `attention` MCP server instead of the local one; the URL is saved, so later runs need only `--hub`), `--hooks` (install the hooks below; without it they are removed, since hook popups are not the model's choice), `--no-permissions` / `--no-stop` (with `--hooks`, leave those hooks out), `--no-instructions` (no CLAUDE.md guidance, and removes an earlier block), `--no-mcp` (no MCP registration), `--settings <path>` (e.g. a project's `.claude/settings.json`), `--dry-run` (print the result, change nothing). Running it without `--hub` is local mode, the default; after hub mode it switches back. `uninstall-claude-code` removes the hooks, the guidance block and the MCP server registration.
 
 Hook requests come from Claude Code itself, not from the model, so the loop guard doesn't count or hold them. They appear under the source `Claude Code · <folder>`. A hook never fails the Claude Code session: if the host can't be reached, it logs to stderr (visible with `claude --debug`) and exits 0.
 

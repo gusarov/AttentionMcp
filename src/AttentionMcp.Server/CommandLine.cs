@@ -264,15 +264,16 @@ public sealed class CommandLine
                                    [--recommend A] [--reason "A=why"] [--auto-select]
                                    [--default A] [--timeout SECONDS] [--level L] [--source S]
                                    prints the response JSON; exit code 0 = answered, 2 = otherwise
-                                   notify / ask / cancel / list use the Attention Hub when ~/.pat/q.gusarov.com@attention
-                                   exists (ATTENTION_HUB_URL overrides the URL), otherwise the local host
+                                   in hub mode (a hub URL set by install-claude-code --hub, and ~/.pat/<hub host>@attention),
+                                   notify / ask / cancel / list go to the hub; otherwise to the local host
         AttentionMcp.Server cancel --id ID [--reason R]
         AttentionMcp.Server list   [--pending]
         AttentionMcp.Server ping   [--start]
         AttentionMcp.Server stop-host
         AttentionMcp.Server install-claude-code [--hub [--hub-url URL]] [--hooks [--no-permissions] [--no-stop]] [--no-instructions] [--no-mcp] [--settings PATH] [--dry-run]
                                    adds usage guidance to ~/.claude/CLAUDE.md and registers the MCP server with Claude Code:
-                                   the local stdio server, or with --hub the remote Attention Hub (headers from hub-headers).
+                                   the local stdio server (default), or with --hub an Attention Hub (--hub-url is needed the first
+                                   time and is saved; headers come from hub-headers). --local switches back to local mode
                                    Hooks (permission popups, turn end, idle) are installed only with --hooks, and removed otherwise
         AttentionMcp.Server hub-headers   headersHelper for the hub: prints Authorization, X-Attention-Machine and X-Attention-Agent-Link
         AttentionMcp.Server uninstall-claude-code [--no-mcp] [--settings PATH]

@@ -177,3 +177,74 @@ public sealed class HubMirrorTests : IDisposable
         }
     }
 }
+
+public sealed class HubConfigTests : IDisposable
+{
+    private readonly string _path = Path.Combine(Path.GetTempPath(), $"hub-{Guid.NewGuid():N}.json");
+
+    public void Dispose() => File.Delete(_path);
+
+    [Fact]
+    public void NoUrl_MeansLocalMode()
+    {
+        Assert.Null(HubConfig.Load(null, _path));
+    }
+
+    [Fact]
+    public void SavedUrl_RoundTrips_AndTheVariableOverridesIt()
+    {
+        new HubConfig(HubConfig.Parse("https://hub.example.com")!).Save(_path);
+
+        Assert.Equal("https://hub.example.com/", HubConfig.Load(null, _path)!.Url.ToString());
+        Assert.Equal("https://staging.example.com/base/", HubConfig.Load("https://staging.example.com/base", _path)!.Url.ToString());
+    }
+
+    [Fact]
+    public void Tokens_AreNamedAfterTheHubHost_InPat()
+    {
+        var config = new HubConfig(HubConfig.Parse("https://hub.example.com:8443/")!);
+
+        Assert.EndsWith(Path.Combine(".pat", "hub.example.com:8443@attention"), config.AgentToken.Path);
+        Assert.EndsWith(Path.Combine(".pat", "hub.example.com:8443@attention-notifier"), config.NotifierToken.Path);
+    }
+
+    [Fact]
+    public void BadUrls_AreRejected()
+    {
+        Assert.Null(HubConfig.Parse("ftp://hub.example.com"));
+        Assert.Null(HubConfig.Parse("not a url"));
+        File.WriteAllText(_path, "{\"url\":\"nope\"}");
+        Assert.Throws<InvalidOperationException>(() => HubConfig.Load(null, _path));
+    }
+}
+
+public sealed class GuidanceModeTests
+{
+    private readonly ClaudeCodeInstructions _instructions = new();
+
+    [Fact]
+    public void HubOnlySections_AreDroppedInLocalMode_AndUnwrappedInHubMode()
+    {
+        var body = "# A\n<!-- hub-only -->\nhub line\n<!-- /hub-only -->\n- local line";
+
+        Assert.Equal("# A\n- local line", _instructions.ForMode(body, hub: false));
+        Assert.Equal("# A\nhub line\n- local line", _instructions.ForMode(body, hub: true));
+    }
+
+    [Fact]
+    public void TheRepositorySkill_InLocalMode_SaysNothingAboutTheHub()
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "skills", "attention", "SKILL.md");
+        var body = _instructions.BodyOf(File.ReadAllText(path));
+
+        var local = _instructions.ForMode(body, hub: false);
+        var hub = _instructions.ForMode(body, hub: true);
+
+        // "GitHub Copilot" is fine; nothing about a hub is.
+        Assert.DoesNotContain("Hub mode", local);
+        Assert.DoesNotContain("the hub", local, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("choiceIndex", local);
+        Assert.Contains("choiceIndex", hub);
+        Assert.DoesNotContain("<!--", hub);
+    }
+}
