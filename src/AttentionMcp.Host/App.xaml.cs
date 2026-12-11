@@ -1,7 +1,9 @@
 using System.IO;
+using System.Net.Http;
 using System.Windows;
 using System.Windows.Threading;
 using AttentionMcp.Core;
+using AttentionMcp.Core.Hub;
 using Microsoft.Toolkit.Uwp.Notifications;
 
 namespace AttentionMcp.Host;
@@ -17,6 +19,9 @@ public partial class App : Application
     private string? _logPath;
     private TrayIcon? _tray;
     private DispatcherTimer? _saveTimer;
+    private HubMirror? _hubMirror;
+    private CancellationTokenSource? _hubCts;
+    private Task? _hubTask;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -77,6 +82,63 @@ public partial class App : Application
         _pipeServer.ShutdownRequested += (_, _) => Dispatcher.BeginInvoke(Shutdown);
         _pipeServer.Faulted += (_, ex) => Log("Pipe listener error", ex);
         _pipeServer.Start();
+
+        StartHub(settings, serializer);
+    }
+
+    /// <summary>
+    /// Mirrors the Attention Hub when this PC has a hub token: hub items show here, and answers go back to the hub.
+    /// The local pipe keeps serving agents still on the stdio server until they move to the hub.
+    /// </summary>
+    private void StartHub(SettingsStore settings, IpcSerializer serializer)
+    {
+        var token = HubToken.Default();
+        if (!File.Exists(token.Path) || !Uri.TryCreate(settings.Current.HubUrl, UriKind.Absolute, out var hubUrl))
+        {
+            return;
+        }
+
+        var rest = new HubClient(new HttpClient { Timeout = TimeSpan.FromSeconds(30) }, hubUrl, token, serializer);
+        var stream = new HubClient(new HttpClient { Timeout = Timeout.InfiniteTimeSpan }, hubUrl, token, serializer);
+        _hubMirror = new HubMirror(_store!, rest, Environment.MachineName);
+        _hubMirror.AnsweredElsewhere += (_, item) => _store!.Submit(new AttentionRequest
+        {
+            Kind = AttentionKind.Notify,
+            Title = "Already answered",
+            Message = $"**{item.Title}** was answered on {HubMirror.Where(item)}" + (item.Choice is { } choice ? $": {choice}" : "."),
+            Source = "Attention Hub",
+            Sound = false,
+            Toast = false,
+        });
+        _hubMirror.AnswerFailed += (_, failure) => Dispatcher.BeginInvoke(() =>
+        {
+            Log("Hub answer failed", failure.Error);
+            _coordinator!.ShowPopup(failure.Answer.Record.Request.Id, activate: false);
+            _store!.Submit(new AttentionRequest
+            {
+                Kind = AttentionKind.Notify,
+                Title = "Answer not sent",
+                Message = $"Couldn't reach the hub: {failure.Error.Message}\n\nThe question is open again.",
+                Level = AttentionLevel.Warning,
+                Source = "Attention Hub",
+                Toast = false,
+            });
+        });
+
+        var subscription = new HubSubscription(stream, TimeProvider.System);
+        subscription.EventReceived += (_, hubEvent) => _hubMirror.Apply(hubEvent);
+        subscription.StateChanged += (_, state) =>
+        {
+            _tray!.SetHubStatus(state.Connected ? "Hub: connected" : $"Hub: offline{(state.Failure?.Status is { } code ? $" ({(int)code})" : "")}");
+            if (state.Failure is { } failure)
+            {
+                Log("Hub stream dropped", failure);
+            }
+        };
+
+        _tray!.SetHubStatus("Hub: connecting…");
+        _hubCts = new CancellationTokenSource();
+        _hubTask = Task.Run(() => subscription.RunAsync(_hubCts.Token));
     }
 
     protected override void OnExit(ExitEventArgs e)
@@ -89,6 +151,9 @@ public partial class App : Application
             Thread.Sleep(300);
         }
 
+        _hubCts?.Cancel();
+        _hubTask?.Wait(TimeSpan.FromSeconds(2));
+        _hubMirror?.Dispose();
         _pipeServer?.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(2));
         _saveTimer?.Stop();
         SaveHistory();

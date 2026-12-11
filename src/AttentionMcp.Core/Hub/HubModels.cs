@@ -64,6 +64,9 @@ public sealed record HubItem
 
     public string? Choice { get; init; }
 
+    /// <summary>0-based index of <see cref="Choice"/> in <see cref="Options"/>.</summary>
+    public int? ChoiceIndex { get; init; }
+
     public string? Text { get; init; }
 
     /// <summary>Where the answer came from: telegram, popup, toast, timeout, agent or hub.</summary>
@@ -103,10 +106,13 @@ public sealed record HubCreateRequest
     public string? Source { get; init; }
 }
 
-/// <summary>Body of POST /api/attention/{id}/answer. No choice and no text on a notify marks it read.</summary>
+/// <summary>
+/// Body of POST /api/attention/{id}/answer. The choice goes by its 0-based index, since the hub may have redacted the label.
+/// No choice and no text on a notify marks it read.
+/// </summary>
 public sealed record HubAnswer
 {
-    public string? Choice { get; init; }
+    public int? ChoiceIndex { get; init; }
 
     public string? Text { get; init; }
 

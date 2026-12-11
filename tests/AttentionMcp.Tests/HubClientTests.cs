@@ -52,13 +52,17 @@ public sealed class HubClientTests : IDisposable
     {
         _hub.Reply = _ => Json(HttpStatusCode.Conflict, Item("a1", status: "answered", choice: "No", channel: "telegram"));
 
-        var result = await _client.AnswerAsync("a1", new HubAnswer { Choice = "Yes", Channel = "popup", RespondedOn = "pc" }, CancellationToken.None);
+        var result = await _client.AnswerAsync("a1", new HubAnswer { ChoiceIndex = 0, Channel = "popup", RespondedOn = "pc" }, CancellationToken.None);
 
         Assert.False(result.Won);
         Assert.Equal("No", result.Item.Choice);
         Assert.Equal("telegram", result.Item.Channel);
         Assert.Equal("https://hub.test/api/attention/a1/answer", _hub.Requests.Single().Url);
-        Assert.Equal("popup", JsonNode.Parse(_hub.Requests.Single().Body!)!["channel"]!.GetValue<string>());
+        var body = JsonNode.Parse(_hub.Requests.Single().Body!)!;
+        Assert.Equal("popup", body["channel"]!.GetValue<string>());
+        Assert.Equal(0, body["choiceIndex"]!.GetValue<int>());
+        Assert.Null(body["choice"]);
+        Assert.Equal(1, result.Item.ChoiceIndex);
     }
 
     [Fact]
@@ -158,7 +162,7 @@ public sealed class HubClientTests : IDisposable
         Assert.Equal([new SseMessage("1", "a", "x\ny"), new SseMessage("1", "b", "z")], messages);
     }
 
-    private static string Item(string id, string status, string? choice = null, string? channel = null) =>
+    internal static string Item(string id, string status, string? choice = null, string? channel = null) =>
         new JsonObject
         {
             ["id"] = id,
@@ -172,13 +176,14 @@ public sealed class HubClientTests : IDisposable
             ["createdAt"] = "2026-12-10T12:00:00Z",
             ["status"] = status,
             ["choice"] = choice,
+            ["choiceIndex"] = choice is null ? null : choice == "Yes" ? 0 : 1,
             ["channel"] = channel,
         }.ToJsonString();
 
-    private static HttpResponseMessage Json(HttpStatusCode status, string json) =>
+    internal static HttpResponseMessage Json(HttpStatusCode status, string json) =>
         new(status) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
 
-    private static HttpResponseMessage Sse(string text) =>
+    internal static HttpResponseMessage Sse(string text) =>
         new(HttpStatusCode.OK) { Content = new StringContent(text, Encoding.UTF8, "text/event-stream") };
 
     private static async Task<List<T>> Collect<T>(IAsyncEnumerable<T> source)
@@ -190,33 +195,5 @@ public sealed class HubClientTests : IDisposable
         }
 
         return list;
-    }
-
-    private sealed record SentRequest(string Method, string Url, string? Authorization, string? Machine, string? LastEventId, string? Accept, string? Body);
-
-    /// <summary>An in-process stand-in for the hub: records each request and answers with <see cref="Reply"/>.</summary>
-    private sealed class FakeHub : HttpMessageHandler
-    {
-        public List<SentRequest> Requests { get; } = [];
-
-        public Func<SentRequest, HttpResponseMessage> Reply { get; set; } = _ => new HttpResponseMessage(HttpStatusCode.NotFound);
-
-        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            var sent = new SentRequest(
-                request.Method.Method,
-                request.RequestUri!.ToString(),
-                request.Headers.Authorization?.ToString(),
-                request.Headers.TryGetValues("X-Attention-Machine", out var m) ? m.Single() : null,
-                request.Headers.TryGetValues("Last-Event-ID", out var l) ? l.Single() : null,
-                request.Headers.Accept.FirstOrDefault()?.MediaType,
-                request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken));
-            lock (Requests)
-            {
-                Requests.Add(sent);
-            }
-
-            return Reply(sent);
-        }
     }
 }
