@@ -109,6 +109,7 @@ public sealed class HubClientTests : IDisposable
             $"id: 7\nevent: snapshot\ndata: [{Item("a1", "pending")},{Item("a2", "pending")}]\n\n" +
             ": keepalive\n\n" +
             "id: 8\nevent: future_thing\ndata: {}\n\n" +
+            "event: presence\ndata: {\"machine\":\"X\",\"at\":\"2026-12-11T12:00:00Z\"}\n\n" +
             $"id: 9\nevent: closed\ndata: {Item("a1", "answered", "Yes", "telegram")}\n\n");
 
         var events = await Collect(_client.StreamAsync(null, CancellationToken.None));

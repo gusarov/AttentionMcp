@@ -240,3 +240,31 @@ public sealed partial class AgentWindowActivator
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool AttachThreadInput(uint attach, uint attachTo, [MarshalAs(UnmanagedType.Bool)] bool doAttach);
 }
+
+/// <summary>How long since the user last pressed a key or moved the mouse on this PC (GetLastInputInfo).</summary>
+public sealed partial class UserIdleTime
+{
+    public TimeSpan Current()
+    {
+        var info = new LastInputInfo { Size = (uint)System.Runtime.InteropServices.Marshal.SizeOf<LastInputInfo>() };
+        if (!GetLastInputInfo(ref info))
+        {
+            // Unknown: report idle, so presence is never claimed on a guess.
+            return TimeSpan.MaxValue;
+        }
+
+        // Both are milliseconds since boot in 32 bits; unsigned subtraction survives the 49-day wrap.
+        return TimeSpan.FromMilliseconds(unchecked((uint)Environment.TickCount - info.Time));
+    }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct LastInputInfo
+    {
+        public uint Size;
+        public uint Time;
+    }
+
+    [System.Runtime.InteropServices.LibraryImport("user32.dll")]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static partial bool GetLastInputInfo(ref LastInputInfo info);
+}

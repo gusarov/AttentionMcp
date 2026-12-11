@@ -323,3 +323,62 @@ public sealed class HubTokenIssuerTests : IDisposable
         Assert.Throws<ArgumentException>(() => HubTokenIssuer.Label("::"));
     }
 }
+
+public sealed class HubPresenceTests : IDisposable
+{
+    private readonly FakeTimeProvider _time = new(DateTimeOffset.Parse("2026-12-11T12:00:00Z"));
+    private readonly string _tokenPath = Path.Combine(Path.GetTempPath(), $"hub-token-{Guid.NewGuid():N}");
+    private readonly FakeHub _hub = new() { Reply = _ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") } };
+    private readonly HubClient _client;
+    private TimeSpan _idle = TimeSpan.FromSeconds(5);
+
+    public HubPresenceTests()
+    {
+        File.WriteAllText(_tokenPath, "tok");
+        _client = new HubClient(new HttpClient(_hub), new Uri("https://hub.test/"), new HubToken(_tokenPath), new IpcSerializer());
+    }
+
+    public void Dispose() => File.Delete(_tokenPath);
+
+    [Fact]
+    public async Task PostsWhileActive_AtMostOncePerMinute()
+    {
+        var presence = new HubPresence(_client, () => _idle, _time);
+
+        Assert.True(await presence.CheckAsync(CancellationToken.None));
+        _time.Advance(TimeSpan.FromSeconds(30));
+        Assert.False(await presence.CheckAsync(CancellationToken.None));
+        _time.Advance(TimeSpan.FromSeconds(30));
+        Assert.True(await presence.CheckAsync(CancellationToken.None));
+
+        var sent = _hub.Requests[0];
+        Assert.Equal("POST", sent.Method);
+        Assert.Equal("https://hub.test/api/attention/presence", sent.Url);
+        Assert.Equal("{}", sent.Body);
+        Assert.Equal(Environment.MachineName, sent.Machine);
+        Assert.Equal(2, _hub.Requests.Count);
+    }
+
+    [Fact]
+    public async Task StaysQuietWhileIdle()
+    {
+        _idle = TimeSpan.FromMinutes(2);
+        var presence = new HubPresence(_client, () => _idle, _time);
+
+        Assert.False(await presence.CheckAsync(CancellationToken.None));
+        Assert.Empty(_hub.Requests);
+    }
+
+    [Fact]
+    public async Task AFailedPost_IsNotRetriedOnEveryCheck()
+    {
+        _hub.Reply = _ => new HttpResponseMessage(HttpStatusCode.BadGateway);
+        var presence = new HubPresence(_client, () => _idle, _time);
+
+        Assert.False(await presence.CheckAsync(CancellationToken.None));
+        _time.Advance(TimeSpan.FromSeconds(30));
+        Assert.False(await presence.CheckAsync(CancellationToken.None));
+
+        Assert.Single(_hub.Requests);
+    }
+}

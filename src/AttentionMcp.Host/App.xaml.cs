@@ -22,6 +22,7 @@ public partial class App : Application
     private HubMirror? _hubMirror;
     private CancellationTokenSource? _hubCts;
     private Task? _hubTask;
+    private Task? _presenceTask;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -149,6 +150,11 @@ public partial class App : Application
         _tray!.SetHubStatus("Hub: connecting…");
         _hubCts = new CancellationTokenSource();
         _hubTask = Task.Run(() => subscription.RunAsync(_hubCts.Token));
+
+        // Lets the hub know someone is at this PC (machine name only), at most once a minute while active.
+        var idle = new UserIdleTime();
+        var presence = new HubPresence(rest, idle.Current, TimeProvider.System);
+        _presenceTask = Task.Run(() => presence.RunAsync(_hubCts.Token));
     }
 
     protected override void OnExit(ExitEventArgs e)
@@ -163,6 +169,7 @@ public partial class App : Application
 
         _hubCts?.Cancel();
         _hubTask?.Wait(TimeSpan.FromSeconds(2));
+        _presenceTask?.Wait(TimeSpan.FromSeconds(2));
         _hubMirror?.Dispose();
         _pipeServer?.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(2));
         _saveTimer?.Stop();
