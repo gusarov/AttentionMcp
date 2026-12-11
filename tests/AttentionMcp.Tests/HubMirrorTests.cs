@@ -245,6 +245,17 @@ public sealed class GuidanceModeTests
     private readonly ClaudeCodeInstructions _instructions = new();
 
     [Fact]
+    public void HubGuidance_NamesTheWaitMailExecutable_ByItsFullPath()
+    {
+        var skill = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "skills", "attention", "SKILL.md"));
+        var hub = _instructions.ForMode(_instructions.BodyOf(skill), hub: true);
+
+        Assert.Contains("`C:/tools/AttentionMcp.Server.exe wait-mail`", _instructions.WithExecutable(hub, @"C:\tools\AttentionMcp.Server.exe"));
+        Assert.Contains("`\"C:/Program Files/A/AttentionMcp.Server.exe\" wait-mail`", _instructions.WithExecutable(hub, @"C:\Program Files\A\AttentionMcp.Server.exe"));
+        Assert.DoesNotContain("wait-mail", _instructions.ForMode(_instructions.BodyOf(skill), hub: false));
+    }
+
+    [Fact]
     public void HubOnlySections_AreDroppedInLocalMode_AndUnwrappedInHubMode()
     {
         var body = "# A\n<!-- hub-only -->\nhub line\n<!-- /hub-only -->\n- local line";

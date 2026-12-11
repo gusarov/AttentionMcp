@@ -55,8 +55,8 @@ public sealed class HubClient
     private readonly string? _agentLink;
 
     /// <param name="agentLink">
-    /// Sent as X-Attention-Agent-Link so the hub files this client under the same agent key as the session's MCP calls
-    /// (agent mail); only an allowed claude:// session link is sent.
+    /// Sent as X-Attention-Agent-Link so the hub files this client under the same agent key as the session's own MCP
+    /// calls (agent mail); only an allowed claude:// session link is sent.
     /// </param>
     public HubClient(HttpClient http, Uri baseUrl, HubToken token, IpcSerializer serializer, string? agentLink = null)
     {
@@ -189,12 +189,6 @@ public sealed class HubClient
             // Tolerable: a newer hub may add event types this notifier doesn't know; skipping them keeps the stream usable.
             System.Diagnostics.Trace.TraceInformation($"Hub stream: ignoring unknown event '{message.Event}'.");
             return null;
-        }
-
-        if (type == HubEventType.Message)
-        {
-            // Agent mail has no sequence; the recipient reads it through the inbox, so the payload isn't needed here.
-            return new HubEvent(null, type, []);
         }
 
         if (!long.TryParse(message.Id, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var sequence))

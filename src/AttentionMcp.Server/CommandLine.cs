@@ -11,7 +11,9 @@ namespace AttentionMcp.Server;
 /// </summary>
 public sealed class CommandLine
 {
-    public static readonly string[] Verbs = ["notify", "ask", "cancel", "list", "ping", "stop-host", "claude-hook", ClaudeCodeCommands.HubHeadersVerb, "hub-token", "install-claude-code", "uninstall-claude-code", "help", "--help", "-h"];
+    public const string WaitMailVerb = "wait-mail";
+
+    public static readonly string[] Verbs = ["notify", "ask", "cancel", "list", "ping", "stop-host", "claude-hook", ClaudeCodeCommands.HubHeadersVerb, "hub-token", WaitMailVerb, "install-claude-code", "uninstall-claude-code", "help", "--help", "-h"];
 
     private readonly AttentionClient _client;
     private readonly IpcSerializer _serializer;
@@ -53,6 +55,19 @@ public sealed class CommandLine
 
             case "list":
                 Console.WriteLine(_serializer.Serialize(await hub.ListAsync(options.ContainsKey("pending"), cancellationToken)));
+                return 0;
+
+            case WaitMailVerb:
+                var scope = Single(options, "scope") ?? "agent";
+                if (scope is not ("agent" or "all"))
+                {
+                    throw new ArgumentException("--scope must be agent or all.");
+                }
+
+                TimeSpan? timeout = Single(options, "timeout") is { } seconds
+                    ? TimeSpan.FromSeconds(int.Parse(seconds, System.Globalization.CultureInfo.InvariantCulture))
+                    : null;
+                await new AgentMailWaiter(hub, TimeProvider.System).WaitAsync(Console.Out, scope == "agent", timeout, cancellationToken);
                 return 0;
 
             default:
@@ -138,6 +153,9 @@ public sealed class CommandLine
 
                 case "hub-token":
                     return IssueHubTokens(options);
+
+                case WaitMailVerb:
+                    throw new InvalidOperationException("wait-mail needs hub mode (install-claude-code --hub --hub-url URL); agent mail lives on the hub.");
 
                 case "install-claude-code":
                     return await new ClaudeCodeCommands(_client).InstallAsync(options, cancellationToken);
@@ -309,6 +327,10 @@ public sealed class CommandLine
         AttentionMcp.Server hub-token --hub-url URL
                                    creates this PC's hub tokens (~/.pat/<hub host>@attention and @attention-notifier) where
                                    missing, never overwriting, and prints only "<label> <sha256>" lines for the hub's admin
+        AttentionMcp.Server wait-mail [--scope agent|all] [--timeout SECONDS]
+                                   hub mode: waits for this agent's mail, prints it, marks it read and exits (prints "no mail" on
+                                   timeout; default: wait until mail arrives). Run it as a background task to be woken by mail.
+                                   --scope all also takes mail addressed to this whole machine
         AttentionMcp.Server hub-headers   headersHelper for the hub: prints Authorization, X-Attention-Machine and X-Attention-Agent-Link
         AttentionMcp.Server uninstall-claude-code [--no-mcp] [--settings PATH]
         AttentionMcp.Server claude-hook   Claude Code hook handler (reads the hook JSON on stdin)
