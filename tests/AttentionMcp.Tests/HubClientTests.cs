@@ -162,6 +162,18 @@ public sealed class HubClientTests : IDisposable
         Assert.Equal([new SseMessage("1", "a", "x\ny"), new SseMessage("1", "b", "z")], messages);
     }
 
+    [Fact]
+    public void IdentityHeaders_CarryTheMachine_AndOnlyAnAllowedSessionLink()
+    {
+        var withLink = HubIdentity.Headers("t", "WORK-PC", "claude://code/continue?session=local_abc");
+        var withoutLink = HubIdentity.Headers("t", "WORK-PC", "https://evil.test");
+
+        Assert.Equal("Bearer t", withLink["Authorization"]!.GetValue<string>());
+        Assert.Equal("WORK-PC", withLink["X-Attention-Machine"]!.GetValue<string>());
+        Assert.Equal("claude://code/continue?session=local_abc", withLink["X-Attention-Agent-Link"]!.GetValue<string>());
+        Assert.Null(withoutLink["X-Attention-Agent-Link"]);
+    }
+
     internal static string Item(string id, string status, string? choice = null, string? channel = null) =>
         new JsonObject
         {

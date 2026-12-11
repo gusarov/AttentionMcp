@@ -1,5 +1,6 @@
 using System.Text;
 using AttentionMcp.Core;
+using AttentionMcp.Core.Hub;
 
 namespace AttentionMcp.Server;
 
@@ -10,16 +11,72 @@ namespace AttentionMcp.Server;
 /// </summary>
 public sealed class CommandLine
 {
-    public static readonly string[] Verbs = ["notify", "ask", "cancel", "list", "ping", "stop-host", "claude-hook", "install-claude-code", "uninstall-claude-code", "help", "--help", "-h"];
+    public static readonly string[] Verbs = ["notify", "ask", "cancel", "list", "ping", "stop-host", "claude-hook", ClaudeCodeCommands.HubHeadersVerb, "install-claude-code", "uninstall-claude-code", "help", "--help", "-h"];
 
     private readonly AttentionClient _client;
     private readonly IpcSerializer _serializer;
+    private readonly HubClient? _hub;
 
-    public CommandLine(AttentionClient client, IpcSerializer serializer)
+    /// <param name="hub">When set, notify / ask / cancel / list go to the Attention Hub instead of the local host.</param>
+    public CommandLine(AttentionClient client, IpcSerializer serializer, HubClient? hub = null)
     {
         _client = client;
         _serializer = serializer;
+        _hub = hub;
     }
+
+    /// <summary>The hub version of notify / ask / cancel / list; null for other verbs.</summary>
+    private async Task<int?> RunOnHubAsync(HubClient hub, string verb, Dictionary<string, List<string>> options, CancellationToken cancellationToken)
+    {
+        switch (verb)
+        {
+            case "notify":
+                Console.WriteLine((await hub.CreateAsync(ToHub(BuildRequest(AttentionKind.Notify, options, "info")), cancellationToken)).Id);
+                return 0;
+
+            case "ask":
+                var item = await hub.CreateAsync(ToHub(BuildRequest(AttentionKind.Ask, options, "warning")), cancellationToken);
+                while (item.Status == AttentionStatus.Pending)
+                {
+                    await Task.Delay(HubPollInterval, cancellationToken);
+                    item = await hub.GetAsync(item.Id, cancellationToken) ?? throw new InvalidOperationException($"The hub no longer knows item {item.Id}.");
+                }
+
+                Console.WriteLine(_serializer.Serialize(item));
+                return item.Status == AttentionStatus.Answered ? 0 : 2;
+
+            case "cancel":
+                var id = Single(options, "id") ?? throw new ArgumentException("--id is required.");
+                await hub.CancelAsync(id, cancellationToken);
+                Console.WriteLine(_serializer.Serialize(await hub.GetAsync(id, cancellationToken)));
+                return 0;
+
+            case "list":
+                Console.WriteLine(_serializer.Serialize(await hub.ListAsync(options.ContainsKey("pending"), cancellationToken)));
+                return 0;
+
+            default:
+                return null;
+        }
+    }
+
+    private static readonly TimeSpan HubPollInterval = TimeSpan.FromSeconds(2);
+
+    private static HubCreateRequest ToHub(AttentionRequest request) => new()
+    {
+        Kind = request.Kind == AttentionKind.Ask ? HubItemKind.Ask : HubItemKind.Notify,
+        Title = request.Title,
+        Message = request.Message,
+        Level = request.Level,
+        Options = request.Options,
+        Recommended = request.Recommended,
+        OptionReasons = request.OptionReasons,
+        AllowFreeText = request.AllowFreeText,
+        TimeoutSeconds = request.TimeoutSeconds,
+        AutoSelectRecommended = request.DefaultOption is not null && request.Recommended.Contains(request.DefaultOption),
+        DefaultOption = request.DefaultOption,
+        Source = request.Source,
+    };
 
     public async Task<int> RunAsync(string[] args, CancellationToken cancellationToken)
     {
@@ -31,9 +88,19 @@ public sealed class CommandLine
             return await new ClaudeCodeCommands(_client).RunHookAsync(stdin, Console.Out, Console.Error, cancellationToken);
         }
 
+        if (verb == ClaudeCodeCommands.HubHeadersVerb)
+        {
+            return ClaudeCodeCommands.PrintHubHeaders(Console.Out, Console.Error);
+        }
+
         var options = ParseOptions(args.Skip(1).ToArray());
         try
         {
+            if (_hub is not null && await RunOnHubAsync(_hub, verb, options, cancellationToken) is { } hubExit)
+            {
+                return hubExit;
+            }
+
             switch (verb)
             {
                 case "notify":
@@ -92,7 +159,7 @@ public sealed class CommandLine
                     return verb is "help" or "--help" or "-h" ? 0 : 1;
             }
         }
-        catch (Exception ex) when (ex is AttentionHostUnavailableException or ArgumentException or InvalidOperationException)
+        catch (Exception ex) when (ex is AttentionHostUnavailableException or HubException or ArgumentException or InvalidOperationException)
         {
             Console.Error.WriteLine(ex.Message);
             return 1;
@@ -197,12 +264,17 @@ public sealed class CommandLine
                                    [--recommend A] [--reason "A=why"] [--auto-select]
                                    [--default A] [--timeout SECONDS] [--level L] [--source S]
                                    prints the response JSON; exit code 0 = answered, 2 = otherwise
+                                   notify / ask / cancel / list use the Attention Hub when ~/.pat/q.gusarov.com@attention
+                                   exists (ATTENTION_HUB_URL overrides the URL), otherwise the local host
         AttentionMcp.Server cancel --id ID [--reason R]
         AttentionMcp.Server list   [--pending]
         AttentionMcp.Server ping   [--start]
         AttentionMcp.Server stop-host
-        AttentionMcp.Server install-claude-code [--no-permissions] [--no-stop] [--no-instructions] [--no-mcp] [--settings PATH] [--dry-run]
-                                   adds hooks to ~/.claude/settings.json, usage guidance to ~/.claude/CLAUDE.md, and registers the MCP server with Claude Code
+        AttentionMcp.Server install-claude-code [--hub [--hub-url URL]] [--hooks [--no-permissions] [--no-stop]] [--no-instructions] [--no-mcp] [--settings PATH] [--dry-run]
+                                   adds usage guidance to ~/.claude/CLAUDE.md and registers the MCP server with Claude Code:
+                                   the local stdio server, or with --hub the remote Attention Hub (headers from hub-headers).
+                                   Hooks (permission popups, turn end, idle) are installed only with --hooks, and removed otherwise
+        AttentionMcp.Server hub-headers   headersHelper for the hub: prints Authorization, X-Attention-Machine and X-Attention-Agent-Link
         AttentionMcp.Server uninstall-claude-code [--no-mcp] [--settings PATH]
         AttentionMcp.Server claude-hook   Claude Code hook handler (reads the hook JSON on stdin)
         """);
