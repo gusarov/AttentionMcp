@@ -25,6 +25,12 @@ public sealed record AttentionOrigin
     public string? SessionLink { get; init; }
 
     /// <summary>
+    /// A web page for the agent when it runs on another PC, e.g. claude.ai's session list for a Claude Code session
+    /// (Remote Control). Only links that <see cref="SessionLinks.IsAllowedWeb"/> accepts are opened.
+    /// </summary>
+    public string? WebLink { get; init; }
+
+    /// <summary>
     /// Whether both requests come from the same agent session: the same desktop session link when both have one,
     /// otherwise the same direct parent process (Claude Code starts its hooks and MCP servers itself).
     /// </summary>
@@ -46,6 +52,19 @@ public static partial class SessionLinks
     public const string ClaudeDesktopSessionVariable = "CLAUDE_CODE_HOST_SESSION_ID";
 
     private const string ClaudeDesktopPrefix = "claude://code/continue?session=";
+
+    /// <summary>claude.ai's list of Claude Code sessions, where Remote Control sessions from every PC appear.</summary>
+    public const string ClaudeWeb = "https://claude.ai/code";
+
+    /// <summary>Only claude.ai's Claude Code pages: a hub item's link is never trusted to point anywhere else.</summary>
+    public static bool IsAllowedWeb(string? link) =>
+        link is not null
+        && Uri.TryCreate(link, UriKind.Absolute, out var uri)
+        && uri.Scheme == Uri.UriSchemeHttps
+        && uri.Host == "claude.ai"
+        && uri.IsDefaultPort
+        && (uri.AbsolutePath == "/code" || uri.AbsolutePath.StartsWith("/code/", StringComparison.Ordinal))
+        && string.IsNullOrEmpty(uri.UserInfo);
 
     /// <summary>The link for the desktop session in this process's environment, if any.</summary>
     public static string? FromEnvironment() =>

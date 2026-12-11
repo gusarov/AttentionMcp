@@ -137,10 +137,32 @@ public sealed class HubMirrorTests : IDisposable
         Assert.Equal(link, here.Origin!.SessionLink);
         Assert.Equal("Claude Code", here.Origin.Agent);
         Assert.Equal("tests", here.Source);
-        Assert.Null(elsewhere.Origin);
+        Assert.Null(elsewhere.Origin!.SessionLink);
+        Assert.Equal(SessionLinks.ClaudeWeb, elsewhere.Origin.WebLink);
         Assert.Equal("tests · LAPTOP", elsewhere.Source);
         Assert.Null(badLink.Origin);
     }
+
+    [Fact]
+    public void FromAnotherPc_OnlyClaudeItemsGetTheClaudeAiLink()
+    {
+        var claudeCli = _mirror.ToRequest(Ask("a1") with { Client = new HubClientInfo { Machine = "LAPTOP", Name = "claude-code" } });
+        var copilot = _mirror.ToRequest(Ask("a2") with { Client = new HubClientInfo { Machine = "LAPTOP", Name = "github-copilot" } });
+
+        Assert.Equal(SessionLinks.ClaudeWeb, claudeCli.Origin!.WebLink);
+        Assert.Null(copilot.Origin);
+    }
+
+    [Theory]
+    [InlineData("https://claude.ai/code", true)]
+    [InlineData("https://claude.ai/code/session_01abc", true)]
+    [InlineData("http://claude.ai/code", false)]
+    [InlineData("https://claude.ai.evil.test/code", false)]
+    [InlineData("https://user@claude.ai/code", false)]
+    [InlineData("https://claude.ai/settings", false)]
+    [InlineData("https://claude.ai:8443/code", false)]
+    public void WebLinks_AreLimitedToClaudeCodePages(string link, bool allowed) =>
+        Assert.Equal(allowed, SessionLinks.IsAllowedWeb(link));
 
     [Fact]
     public void Attract_ShowsAsAPersistentUrgentQuestion()

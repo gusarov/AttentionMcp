@@ -113,7 +113,11 @@ public sealed partial class AgentWindowActivator
     private const int SwRestore = 9;
 
     public bool CanActivate(AttentionRequest request) =>
-        request.Origin is { Processes.Count: > 0 } || SessionLinks.IsAllowed(request.Origin?.SessionLink);
+        request.Origin is { Processes.Count: > 0 } || SessionLinks.IsAllowed(request.Origin?.SessionLink) || IsWebOnly(request);
+
+    /// <summary>The agent runs elsewhere: Open goes to its web page (claude.ai) instead of a window on this PC.</summary>
+    public bool IsWebOnly(AttentionRequest request) =>
+        request.Origin is { Processes.Count: 0 } origin && !SessionLinks.IsAllowed(origin.SessionLink) && SessionLinks.IsAllowedWeb(origin.WebLink);
 
     /// <summary>
     /// Brings the agent's window forward, then opens the session's deep link when there is one, so the app
@@ -133,24 +137,24 @@ public sealed partial class AgentWindowActivator
             }
         }
 
-        return OpenSessionLink(request.Origin?.SessionLink) || activated;
-    }
-
-    private static bool OpenSessionLink(string? link)
-    {
-        if (!SessionLinks.IsAllowed(link))
+        if (IsWebOnly(request))
         {
-            return false;
+            return OpenLink(request.Origin!.WebLink!);
         }
 
+        return (SessionLinks.IsAllowed(request.Origin?.SessionLink) && OpenLink(request.Origin!.SessionLink!)) || activated;
+    }
+
+    private static bool OpenLink(string link)
+    {
         try
         {
-            using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(link!) { UseShellExecute = true });
+            using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(link) { UseShellExecute = true });
             return true;
         }
         catch (System.ComponentModel.Win32Exception ex)
         {
-            // Tolerable: the claude:// handler isn't registered (app uninstalled); the window switch still happened.
+            // Tolerable: no handler for the link (e.g. the Claude app was uninstalled); the window switch may still have happened.
             System.Diagnostics.Trace.TraceWarning($"Could not open {link}: {ex}");
             return false;
         }
