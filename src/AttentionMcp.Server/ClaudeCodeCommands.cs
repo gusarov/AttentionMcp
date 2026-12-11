@@ -92,6 +92,18 @@ public sealed class ClaudeCodeCommands
             Console.WriteLine(hooks ? $"Hooks already up to date in {path}." : $"No Attention hooks in {path}.");
         }
 
+        var hub = options.ContainsKey("hub");
+        HubConfig? hubConfig = null;
+        if (hub)
+        {
+            var given = options.TryGetValue("hub-url", out var urls) ? urls.LastOrDefault() : null;
+            hubConfig = HubConfig.Parse(given) is { } url ? new HubConfig(url) : HubConfig.Load(null, HubConfig.FilePath);
+            if (hubConfig is null)
+            {
+                throw new ArgumentException("--hub needs --hub-url <https://your-hub/> the first time; it is saved for later runs.");
+            }
+        }
+
         var memoryPath = Path.Combine(Path.GetDirectoryName(path)!, "CLAUDE.md");
         if (options.ContainsKey("no-instructions"))
         {
@@ -99,16 +111,40 @@ public sealed class ClaudeCodeCommands
         }
         else
         {
-            InstallInstructions(memoryPath, dryRun);
+            InstallInstructions(memoryPath, hub, dryRun);
         }
 
-        if (options.ContainsKey("hub"))
+        if (hubConfig is not null)
         {
-            await RegisterHubAsync(exe, options.TryGetValue("hub-url", out var urls) ? urls.LastOrDefault() : null, dryRun, cancellationToken);
+            if (!dryRun)
+            {
+                hubConfig.Save(HubConfig.FilePath);
+            }
+
+            if (!options.ContainsKey("no-mcp"))
+            {
+                await RegisterHubAsync(exe, hubConfig, dryRun, cancellationToken);
+            }
         }
-        else if (!options.ContainsKey("no-mcp"))
+        else
         {
-            await RegisterMcpServerAsync(exe, dryRun, cancellationToken);
+            // Local mode (the default). Leaving hub mode drops its config and its http registration.
+            var leavingHub = File.Exists(HubConfig.FilePath);
+            if (leavingHub && !dryRun)
+            {
+                File.Delete(HubConfig.FilePath);
+                Console.WriteLine($"Hub mode turned off ({HubConfig.FilePath} removed).");
+            }
+
+            if (!options.ContainsKey("no-mcp"))
+            {
+                if (leavingHub && !dryRun)
+                {
+                    await RunClaudeAsync(["mcp", "remove", "--scope", "user", McpServerName], cancellationToken);
+                }
+
+                await RegisterMcpServerAsync(exe, dryRun, cancellationToken);
+            }
         }
 
         Console.WriteLine("Restart open Claude Code sessions to pick up the changes.");
@@ -144,10 +180,10 @@ public sealed class ClaudeCodeCommands
     }
 
     /// <summary>Keeps the usage guidance as a marked block in CLAUDE.md, so every session has it in context.</summary>
-    private void InstallInstructions(string memoryPath, bool dryRun)
+    private void InstallInstructions(string memoryPath, bool hub, bool dryRun)
     {
         var existing = File.Exists(memoryPath) ? File.ReadAllText(memoryPath) : "";
-        var updated = _instructions.Upsert(existing, _instructions.BodyOf(EmbeddedSkill()));
+        var updated = _instructions.Upsert(existing, _instructions.ForMode(_instructions.BodyOf(EmbeddedSkill()), hub));
         if (dryRun)
         {
             Console.WriteLine($"Would write the attention guidance block into {memoryPath}.");
@@ -214,9 +250,9 @@ public sealed class ClaudeCodeCommands
     /// The remote Attention Hub as the "attention" MCP server, replacing the local stdio one. Its headers come from
     /// <c>hub-headers</c> at every connect, so the token stays in ~/.pat and each session sends its own Open link.
     /// </summary>
-    private async Task RegisterHubAsync(string exe, string? hubUrl, bool dryRun, CancellationToken cancellationToken)
+    private async Task RegisterHubAsync(string exe, HubConfig hub, bool dryRun, CancellationToken cancellationToken)
     {
-        var mcpUrl = new Uri(Uri.TryCreate(hubUrl, UriKind.Absolute, out var given) ? given : HubClient.DefaultBaseUrl, "api/mcp").ToString();
+        var mcpUrl = new Uri(hub.Url, "api/mcp").ToString();
         var entry = new JsonObject
         {
             ["type"] = "http",
@@ -241,10 +277,15 @@ public sealed class ClaudeCodeCommands
         Console.WriteLine(addCode == 0
             ? $"MCP server '{McpServerName}' now points at the Attention Hub ({mcpUrl})."
             : $"claude mcp add-json failed ({addCode}): {output.Trim()}");
-        if (!File.Exists(HubToken.Default().Path))
+        foreach (var (token, use) in new[] { (hub.AgentToken, "agents"), (hub.NotifierToken, "the desktop notifier") })
         {
-            Console.WriteLine($"No hub token yet: put it in {HubToken.Default().Path}.");
+            if (!File.Exists(token.Path))
+            {
+                Console.WriteLine($"No hub token for {use} yet: put it in {token.Path}.");
+            }
         }
+
+        Console.WriteLine("Restart the attention host (stop-host, then ping --start) so it connects to the hub.");
     }
 
     public const string HubHeadersVerb = "hub-headers";
@@ -258,9 +299,10 @@ public sealed class ClaudeCodeCommands
         string token;
         try
         {
-            token = HubToken.Default().Read();
+            var config = HubConfig.Load() ?? throw new HubException($"Hub mode isn't configured ({HubConfig.FilePath} is missing); run install-claude-code --hub --hub-url URL.");
+            token = config.AgentToken.Read();
         }
-        catch (HubException ex)
+        catch (Exception ex) when (ex is HubException or InvalidOperationException)
         {
             // Claude Code reports a failed helper and connects without headers; the message says which file is missing.
             stderr.WriteLine($"attention hub-headers: {ex}");

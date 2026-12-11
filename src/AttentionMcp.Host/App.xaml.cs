@@ -83,20 +83,30 @@ public partial class App : Application
         _pipeServer.Faulted += (_, ex) => Log("Pipe listener error", ex);
         _pipeServer.Start();
 
-        StartHub(settings, serializer);
+        try
+        {
+            StartHub(serializer);
+        }
+        catch (InvalidOperationException ex)
+        {
+            // Tolerable: a broken hub config only turns hub mode off; local mode keeps working.
+            Log("Hub mode not started", ex);
+        }
     }
 
     /// <summary>
     /// Mirrors the Attention Hub when this PC has a hub token: hub items show here, and answers go back to the hub.
     /// The local pipe keeps serving agents still on the stdio server until they move to the hub.
     /// </summary>
-    private void StartHub(SettingsStore settings, IpcSerializer serializer)
+    private void StartHub(IpcSerializer serializer)
     {
-        var token = HubToken.Notifier();
-        if (!File.Exists(token.Path) || !Uri.TryCreate(settings.Current.HubUrl, UriKind.Absolute, out var hubUrl))
+        if (HubConfig.Load() is not { } config || !File.Exists(config.NotifierToken.Path))
         {
             return;
         }
+
+        var hubUrl = config.Url;
+        var token = config.NotifierToken;
 
         var rest = new HubClient(new HttpClient { Timeout = TimeSpan.FromSeconds(30) }, hubUrl, token, serializer);
         var stream = new HubClient(new HttpClient { Timeout = Timeout.InfiniteTimeSpan }, hubUrl, token, serializer);

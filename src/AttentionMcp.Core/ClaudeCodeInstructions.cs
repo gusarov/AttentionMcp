@@ -22,6 +22,39 @@ public sealed class ClaudeCodeInstructions
         return end < 0 ? text.Trim() : text[(end + 5)..].Trim();
     }
 
+    public const string HubOnlyBegin = "<!-- hub-only -->";
+    public const string HubOnlyEnd = "<!-- /hub-only -->";
+
+    /// <summary>
+    /// The guidance for one mode: hub-only sections (between <see cref="HubOnlyBegin"/> and <see cref="HubOnlyEnd"/>)
+    /// are kept without their markers in hub mode and dropped in local mode.
+    /// </summary>
+    public string ForMode(string body, bool hub)
+    {
+        var text = body.Replace("\r\n", "\n");
+        var result = new System.Text.StringBuilder();
+        var inHubOnly = false;
+        foreach (var line in text.Split('\n'))
+        {
+            switch (line.Trim())
+            {
+                case HubOnlyBegin:
+                    inHubOnly = true;
+                    continue;
+                case HubOnlyEnd:
+                    inHubOnly = false;
+                    continue;
+            }
+
+            if (!inHubOnly || hub)
+            {
+                result.Append(line).Append('\n');
+            }
+        }
+
+        return result.ToString().Trim();
+    }
+
     /// <summary>Returns the file text with the block added, or replaced if it is already there.</summary>
     public string Upsert(string existing, string instructions)
     {
