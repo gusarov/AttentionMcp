@@ -108,6 +108,13 @@ public sealed class HubClient
         await EnsureSuccessAsync(response, $"cancel item {id}", cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>Tells the hub someone is at this PC (POST /api/attention/presence); the machine comes from X-Attention-Machine.</summary>
+    public async Task PostPresenceAsync(CancellationToken cancellationToken)
+    {
+        using var response = await SendAsync(HttpMethod.Post, "api/attention/presence", JsonContent.Create(new { }, options: _json), cancellationToken).ConfigureAwait(false);
+        await EnsureSuccessAsync(response, "report presence", cancellationToken).ConfigureAwait(false);
+    }
+
     /// <summary>
     /// One connection to GET /api/attention/stream. It ends when the hub closes the stream; reconnecting is the caller's job
     /// (<see cref="HubSubscription"/>), passing the last sequence seen.
