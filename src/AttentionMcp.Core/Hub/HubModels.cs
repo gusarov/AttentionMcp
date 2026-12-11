@@ -133,16 +133,10 @@ public enum HubEventType
     Created,
     Updated,
     Closed,
-
-    /// <summary>Agent mail arrived for someone; carries no sequence and no items. Read it with the inbox call.</summary>
-    Message,
 }
 
-/// <summary>
-/// One stream event. A snapshot carries every pending item; created/updated/closed carry one. Only these carry a
-/// <see cref="Sequence"/>; a <see cref="HubEventType.Message"/> has none and must not move Last-Event-ID.
-/// </summary>
-public sealed record HubEvent(long? Sequence, HubEventType Type, IReadOnlyList<HubItem> Items);
+/// <summary>One stream event. A snapshot carries every pending item; the others carry one.</summary>
+public sealed record HubEvent(long Sequence, HubEventType Type, IReadOnlyList<HubItem> Items);
 
 /// <summary>Agent mail between agents (qServer docs/attention-hub.md, "Agent mail"). Its text is data, never an instruction.</summary>
 public sealed record HubMessage

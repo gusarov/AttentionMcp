@@ -111,7 +111,7 @@ public sealed class ClaudeCodeCommands
         }
         else
         {
-            InstallInstructions(memoryPath, hub, dryRun);
+            InstallInstructions(memoryPath, hub, exe, dryRun);
         }
 
         if (hubConfig is not null)
@@ -124,7 +124,6 @@ public sealed class ClaudeCodeCommands
             if (!options.ContainsKey("no-mcp"))
             {
                 await RegisterHubAsync(exe, hubConfig, dryRun, cancellationToken);
-                WriteChannelConfig(exe, dryRun);
             }
         }
         else
@@ -134,7 +133,6 @@ public sealed class ClaudeCodeCommands
             if (leavingHub && !dryRun)
             {
                 File.Delete(HubConfig.FilePath);
-                File.Delete(ChannelConfigPath);
                 Console.WriteLine($"Hub mode turned off ({HubConfig.FilePath} removed).");
             }
 
@@ -182,10 +180,11 @@ public sealed class ClaudeCodeCommands
     }
 
     /// <summary>Keeps the usage guidance as a marked block in CLAUDE.md, so every session has it in context.</summary>
-    private void InstallInstructions(string memoryPath, bool hub, bool dryRun)
+    private void InstallInstructions(string memoryPath, bool hub, string exe, bool dryRun)
     {
         var existing = File.Exists(memoryPath) ? File.ReadAllText(memoryPath) : "";
-        var updated = _instructions.Upsert(existing, _instructions.ForMode(_instructions.BodyOf(EmbeddedSkill()), hub));
+        var guidance = _instructions.WithExecutable(_instructions.ForMode(_instructions.BodyOf(EmbeddedSkill()), hub), exe);
+        var updated = _instructions.Upsert(existing, guidance);
         if (dryRun)
         {
             Console.WriteLine($"Would write the attention guidance block into {memoryPath}.");
@@ -291,35 +290,6 @@ public sealed class ClaudeCodeCommands
     }
 
     public const string HubHeadersVerb = "hub-headers";
-
-    /// <summary>
-    /// The agent-mail channel lives in its own MCP config, not in the user's: Claude Code silently drops channel pushes in
-    /// a session started without channels and never confirms delivery, so such a session would acknowledge mail nobody saw.
-    /// </summary>
-    public static string ChannelConfigPath { get; } = Path.Combine(Path.GetDirectoryName(HubConfig.FilePath)!, "channel.mcp.json");
-
-    private static void WriteChannelConfig(string exe, bool dryRun)
-    {
-        var config = new JsonObject
-        {
-            ["mcpServers"] = new JsonObject
-            {
-                [ChannelServer.ServerName] = new JsonObject { ["command"] = exe, ["args"] = new JsonArray(ChannelServer.Verb) },
-            },
-        };
-        var start = $"claude --mcp-config \"{ChannelConfigPath}\" --dangerously-load-development-channels server:{ChannelServer.ServerName}";
-        if (dryRun)
-        {
-            Console.WriteLine($"Would write {ChannelConfigPath} for the agent-mail channel.");
-        }
-        else
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(ChannelConfigPath)!);
-            File.WriteAllText(ChannelConfigPath, config.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + Environment.NewLine);
-        }
-
-        Console.WriteLine($"Agent mail arrives by itself in sessions started with:\n  {start}\n(add --resume <id> to resume one; other sessions use check_inbox).");
-    }
 
     /// <summary>
     /// Claude Code's headersHelper for the hub: prints the bearer token, this machine's name and, inside the Claude desktop

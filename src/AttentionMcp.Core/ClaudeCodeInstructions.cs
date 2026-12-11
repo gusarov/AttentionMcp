@@ -55,6 +55,20 @@ public sealed class ClaudeCodeInstructions
         return result.ToString().Trim();
     }
 
+    /// <summary>The command the guidance names as <c>AttentionMcp.Server wait-mail</c>, made runnable from any directory.</summary>
+    public const string WaitMailCommand = "AttentionMcp.Server wait-mail";
+
+    /// <summary>
+    /// Points the guidance's <see cref="WaitMailCommand"/> at this executable, so an agent can run it without searching for it.
+    /// Forward slashes work in both Bash and PowerShell; a path with spaces is quoted for Bash, where background tasks run.
+    /// </summary>
+    public string WithExecutable(string body, string exe)
+    {
+        var path = exe.Replace('\\', '/');
+        var command = path.Contains(' ', StringComparison.Ordinal) ? $"\"{path}\" wait-mail" : $"{path} wait-mail";
+        return body.Replace(WaitMailCommand, command, StringComparison.Ordinal);
+    }
+
     /// <summary>Returns the file text with the block added, or replaced if it is already there.</summary>
     public string Upsert(string existing, string instructions)
     {

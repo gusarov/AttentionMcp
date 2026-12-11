@@ -8,11 +8,6 @@ var endpoint = AttentionEndpoint.ForCurrentUser();
 var serializer = new IpcSerializer();
 var client = new AttentionClient(endpoint, serializer, new HostProcessLauncher());
 
-if (args.Length > 0 && string.Equals(args[0], ChannelServer.Verb, StringComparison.OrdinalIgnoreCase))
-{
-    return await ChannelServer.RunAsync(serializer);
-}
-
 if (args.Length > 0 && CommandLine.Verbs.Contains(args[0], StringComparer.OrdinalIgnoreCase))
 {
     using var cts = new CancellationTokenSource();
@@ -20,7 +15,14 @@ if (args.Length > 0 && CommandLine.Verbs.Contains(args[0], StringComparer.Ordina
     // In hub mode (a configured hub and its agent token), scripts talk to the hub; otherwise to the local host over the pipe.
     var hubConfig = AttentionMcp.Core.Hub.HubConfig.Load();
     var hub = hubConfig is not null && File.Exists(hubConfig.AgentToken.Path)
-        ? new AttentionMcp.Core.Hub.HubClient(new HttpClient { Timeout = TimeSpan.FromSeconds(30) }, hubConfig.Url, hubConfig.AgentToken, serializer)
+        ? new AttentionMcp.Core.Hub.HubClient(
+            // wait-mail long-polls for up to ten minutes; everything else is a quick call.
+            new HttpClient { Timeout = string.Equals(args[0], CommandLine.WaitMailVerb, StringComparison.OrdinalIgnoreCase) ? TimeSpan.FromMinutes(11) : TimeSpan.FromSeconds(30) },
+            hubConfig.Url,
+            hubConfig.AgentToken,
+            serializer,
+            // Same identity as the session's own MCP calls, so wait-mail reads this session's mail.
+            SessionLinks.FromEnvironment())
         : null;
     return await new CommandLine(client, serializer, hub).RunAsync(args, cts.Token);
 }
