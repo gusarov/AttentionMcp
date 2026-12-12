@@ -70,8 +70,9 @@ Messages support light markdown: `**bold**`, `*italic*`, `` `code` ``, `- bullet
 * **Toast**: mirrored silently into the Action Center while the popup is visible. It shows a banner only when popups are suppressed.
   You can answer from the toast's buttons and reply box.
 * **Sound and flash**: a Windows media sound per level. Questions flash the taskbar until you look at them.
+* **Quiet while you're busy**: while you present, run a full-screen app or game, have Windows Focus / Do not disturb on, or have the screen locked, no popup opens, no sound plays and nothing takes focus. Popups already on screen hide. Each item still goes quietly to the Action Center; `urgent` gets a toast banner there, which Windows may hold until you're done. Once you're back, the held and hidden popups show. Presenting and full screen come from `SHQueryUserNotificationState`; Focus is read from an undocumented shell state and is skipped if Windows doesn't offer it. Tray menu: **Quiet while presenting, full screen, Focus or locked** (on by default; `respectPresence` in settings). The tray tooltip shows when popups are held.
 * **Tray**: the badge shows the pending count (grey: none, blue: unread, orange: decision needed, red: urgent).
-  The menu has Show pending, History, Mark all read, Do not disturb (urgent only), Sounds, Mirror to Action Center, Start with Windows, a test notification and Exit.
+  The menu has Show pending, History, Mark all read, Do not disturb (urgent only), Quiet while presenting, Sounds, Mirror to Action Center, Start with Windows, a test notification and Exit.
 
 ## CLI (scripts and hooks)
 
@@ -96,7 +97,12 @@ Local mode, the default, needs nothing else: agents on this PC reach you through
 What changes:
 
 - **Claude Code** connects to `<hub>/api/mcp` over Streamable HTTP. Its `headersHelper` is `AttentionMcp.Server hub-headers`, which runs at every connect and prints the bearer token, `X-Attention-Machine` (this PC's name) and, inside the Claude desktop app, `X-Attention-Agent-Link` (a `claude://code/continue?session=local_…` link back to the session). The token stays in `~/.pat`, not in Claude Code's config.
-- **The desktop app** becomes a hub notifier: it shows hub items with the usual popups, toasts and tray, and sends answers to the hub. An item closes only when the hub says so. If someone answered first, a notice says where. Dismissing a question only hides it on that PC. While you use the PC (keyboard or mouse input in the last minute), it reports presence to the hub at most once a minute, sending only the machine name, so the hub can tell where you are. **Open** on the PC the agent runs on switches to its session. On another PC, an item from Claude Code gets **claude.ai** instead: it opens claude.ai's list of Claude Code sessions, where the session can be picked if it has Remote Control on. Other agents get no button there. The local pipe keeps serving local agents.
+- **The desktop app** becomes a hub notifier: it shows hub items with the usual popups, toasts and tray, and sends answers to the hub. An item closes only when the hub says so. If someone answered first, a notice says where. Dismissing a question only hides it on that PC. It reports presence to the hub so the hub can tell where to reach you, sending only the machine name and a state:
+  - `active`: keyboard or mouse input in the last minute; repeated at most once a minute.
+  - `busy`: presenting, full screen or Focus, as above; repeated at most once a minute.
+  - `away`: no input for a minute or the screen locked; sent once.
+
+  A change is sent within 5 s. **Open** on the PC the agent runs on switches to its session. On another PC, an item from Claude Code gets **claude.ai** instead: it opens claude.ai's list of Claude Code sessions, where the session can be picked if it has Remote Control on. Other agents get no button there. The local pipe keeps serving local agents.
 - **The CLI** (`notify`, `ask`, `cancel`, `list`) talks to the hub.
 - `ATTENTION_HUB_URL` overrides the saved URL, e.g. for a staging hub. To leave hub mode, run `install-claude-code` without `--hub`.
 
@@ -121,9 +127,9 @@ All endpoints are under `/api/`, with `Authorization: Bearer <token>`. A hub sto
 | `POST /api/attention/{id}/answer` `{choiceIndex?, text?, channel, respondedOn}` | Answers by the 0-based option index (labels may be redacted). No choice on a `notify` marks it read. 200 returns the item; **409** returns the item that won; 400 for a bad index. |
 | `POST /api/attention/{id}/cancel` `{reason?, channel?}` | Withdraws an item everywhere. |
 | `POST /api/messages` `{to, text, replyTo?}` · `GET /api/messages/inbox?waitSeconds=` · `GET /api/agents` · `POST /api/agents/name` `{name}` | Agent mail: send; read this agent's unread mail (marks it read, unless `peek=true`; `scope=agent` leaves mail for the whole machine); `POST /api/messages/{id}/ack` marks one read (409 when already read); list agents seen in the last 24 h; claim an alias. |
-| `POST /api/attention/presence` `{machine?}` | Says someone is at that machine (default: `X-Attention-Machine`); returns `{machine, at}`. |
+| `POST /api/attention/presence` `{machine?, state?}` | Says whether the user is at that machine (default: `X-Attention-Machine`). `state` is `active` (the default), `busy` or `away`. Returns `{machine, at, state}`. |
 
-**Stream:** `GET /api/attention/stream` is server-sent events. `id:` is the hub's monotonic event sequence. Without `Last-Event-ID`, the first event is one `snapshot` whose data is a JSON array of pending items plus those closed in the last few minutes. With `Last-Event-ID`, the hub replays the events after it, or sends a `snapshot` if it's too old. Then come `created`, `updated` and `closed`, each carrying the full item, and a `: keepalive` comment about every 15 s. A `message` event (agent mail) and a `presence` event (data `{machine, at}`) carry no `id:` and never move `Last-Event-ID`; after the snapshot or replay the hub sends the last known presence, then live ones. Clients skip event types they don't know.
+**Stream:** `GET /api/attention/stream` is server-sent events. `id:` is the hub's monotonic event sequence. Without `Last-Event-ID`, the first event is one `snapshot` whose data is a JSON array of pending items plus those closed in the last few minutes. With `Last-Event-ID`, the hub replays the events after it, or sends a `snapshot` if it's too old. Then come `created`, `updated` and `closed`, each carrying the full item, and a `: keepalive` comment about every 15 s. A `message` event (agent mail) and a `presence` event (data `{machine, at, state}`) carry no `id:` and never move `Last-Event-ID`; after the snapshot or replay the hub sends each machine's last presence, then live ones. Clients skip event types they don't know.
 
 **MCP:** `/api/mcp` serves the same tools as the local server (`notify`, `ask`, `ask_async`, `get_response`, `cancel_request`, `list_requests`, `attract_attention`), with the same arguments, plus `choiceIndex` and `respondedOn` in results. The hub runs timeouts and auto-select itself. A blocking `ask` returns `pending` after 30 minutes, with the item still open. It reads `X-Attention-Machine` and `X-Attention-Agent-Link` on every request, and accepts only `claude://code/continue?session=local_…` links.
 

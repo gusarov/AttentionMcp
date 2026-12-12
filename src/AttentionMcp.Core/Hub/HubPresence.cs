@@ -3,26 +3,25 @@ using System.Diagnostics;
 namespace AttentionMcp.Core.Hub;
 
 /// <summary>
-/// Reports to the hub that someone is using this PC, so it can tell where the user is: checked every
-/// <see cref="CheckInterval"/>, posted only while the last input is under <see cref="ActiveWithin"/> old, and at most once per
-/// <see cref="MinInterval"/>. Only the machine name is sent.
+/// Reports to the hub whether the user is at this PC and can be interrupted (active, busy or away), so it can tell where to reach
+/// them. Checked every <see cref="CheckInterval"/>: a change is posted at once; an unchanged active or busy state is repeated at most
+/// once per <see cref="MinInterval"/>, and away is posted once. Only the machine name and the state are sent.
 /// </summary>
 public sealed class HubPresence
 {
-    public static readonly TimeSpan CheckInterval = TimeSpan.FromSeconds(30);
-    public static readonly TimeSpan ActiveWithin = TimeSpan.FromSeconds(60);
+    public static readonly TimeSpan CheckInterval = TimeSpan.FromSeconds(5);
     public static readonly TimeSpan MinInterval = TimeSpan.FromSeconds(60);
 
     private readonly HubClient _client;
-    private readonly Func<TimeSpan> _idle;
+    private readonly Func<UserPresence> _presence;
     private readonly TimeProvider _time;
     private DateTimeOffset? _lastPost;
+    private string? _lastState;
 
-    /// <param name="idle">Time since the user's last keyboard or mouse input on this PC.</param>
-    public HubPresence(HubClient client, Func<TimeSpan> idle, TimeProvider time)
+    public HubPresence(HubClient client, Func<UserPresence> presence, TimeProvider time)
     {
         _client = client;
-        _idle = idle;
+        _presence = presence;
         _time = time;
     }
 
@@ -30,7 +29,15 @@ public sealed class HubPresence
     public async Task<bool> CheckAsync(CancellationToken cancellationToken)
     {
         var now = _time.GetUtcNow();
-        if (_idle() >= ActiveWithin || (_lastPost is { } last && now - last < MinInterval))
+        var state = _presence().HubState();
+        var changed = state != _lastState;
+        var due = _lastPost is not { } last || now - last >= MinInterval;
+        var post = changed
+            // At startup an away PC says nothing, as before: the hub already treats a silent PC as away.
+            ? _lastState is not null || state != "away"
+            : state != "away" && due;
+        _lastState = state;
+        if (!post)
         {
             return false;
         }
@@ -39,12 +46,12 @@ public sealed class HubPresence
         _lastPost = now;
         try
         {
-            await _client.PostPresenceAsync(cancellationToken).ConfigureAwait(false);
+            await _client.PostPresenceAsync(state, cancellationToken).ConfigureAwait(false);
             return true;
         }
         catch (HubException ex)
         {
-            // Tolerable: presence is a hint; the next active minute tries again.
+            // Tolerable: presence is a hint; active and busy are repeated within a minute, and a silent PC reads as away.
             Trace.TraceWarning($"Hub presence failed: {ex}");
             return false;
         }

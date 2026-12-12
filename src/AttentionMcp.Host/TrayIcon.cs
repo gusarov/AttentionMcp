@@ -19,6 +19,7 @@ public sealed partial class TrayIcon : IDisposable
     private readonly ToolStripMenuItem _header;
     private readonly ToolStripMenuItem _doNotDisturb;
     private readonly ToolStripMenuItem _sounds;
+    private readonly ToolStripMenuItem _respectPresence;
     private readonly ToolStripMenuItem _toasts;
     private readonly ToolStripMenuItem _automaticNotices;
     private readonly ToolStripMenuItem _startWithWindows;
@@ -27,6 +28,7 @@ public sealed partial class TrayIcon : IDisposable
     private readonly LoopGuard _guard;
     private HistoryWindow? _historyWindow;
     private string? _hubStatus;
+    private string? _presenceStatus;
     private IntPtr _iconHandle;
 
     public TrayIcon(
@@ -47,6 +49,11 @@ public sealed partial class TrayIcon : IDisposable
 
         _header = new ToolStripMenuItem("Attention MCP") { Enabled = false };
         _doNotDisturb = Toggle("Do not disturb (urgent only)", () => settings.Current.DoNotDisturb, v => settings.Update(s => s.DoNotDisturb = v));
+        _respectPresence = Toggle("Quiet while presenting, full screen, Focus or locked", () => settings.Current.RespectPresence, v =>
+        {
+            settings.Update(s => s.RespectPresence = v);
+            _coordinator.ApplyPresence();
+        });
         _sounds = Toggle("Sounds", () => settings.Current.SoundEnabled, v => settings.Update(s => s.SoundEnabled = v));
         _toasts = Toggle("Mirror to Action Center", () => settings.Current.ToastsEnabled, v => settings.Update(s => s.ToastsEnabled = v));
         _automaticNotices = Toggle("Claude Code hook popups (permissions, turn end, idle)", () => settings.Current.AutomaticNotices, v => settings.Update(s => s.AutomaticNotices = v));
@@ -72,6 +79,7 @@ public sealed partial class TrayIcon : IDisposable
                 _store.ResolveAllPending(AttentionKind.Notify, AttentionStatus.Acknowledged, null, "tray")),
             new ToolStripSeparator(),
             _doNotDisturb,
+            _respectPresence,
             _sounds,
             _toasts,
             _automaticNotices,
@@ -119,6 +127,13 @@ public sealed partial class TrayIcon : IDisposable
     public void SetHubStatus(string? status) => _dispatcher.BeginInvoke(() =>
     {
         _hubStatus = status;
+        Refresh();
+    });
+
+    /// <summary>Shown in the tooltip, e.g. "You: busy, popups held"; null while active.</summary>
+    public void SetPresenceStatus(string? status) => _dispatcher.BeginInvoke(() =>
+    {
+        _presenceStatus = status;
         Refresh();
     });
 
@@ -177,7 +192,7 @@ public sealed partial class TrayIcon : IDisposable
 
         _releaseHeld.Text = held > 0 ? $"Release all held sessions ({held} call(s) held)" : "Release all held sessions";
         _header.Text = $"Attention MCP — {summary}";
-        var tip = $"Attention MCP\n{summary}" + (_settings.Current.DoNotDisturb ? "\nDo not disturb" : "") + (_hubStatus is null ? "" : $"\n{_hubStatus}");
+        var tip = $"Attention MCP\n{summary}" + (_settings.Current.DoNotDisturb ? "\nDo not disturb" : "") + (_presenceStatus is null ? "" : $"\n{_presenceStatus}") + (_hubStatus is null ? "" : $"\n{_hubStatus}");
         _icon.Text = tip.Length > 127 ? tip[..127] : tip;
 
         var color = asks > 0
@@ -222,6 +237,7 @@ public sealed partial class TrayIcon : IDisposable
     {
         _doNotDisturb.Checked = _settings.Current.DoNotDisturb;
         _sounds.Checked = _settings.Current.SoundEnabled;
+        _respectPresence.Checked = _settings.Current.RespectPresence;
         _toasts.Checked = _settings.Current.ToastsEnabled;
         _automaticNotices.Checked = _settings.Current.AutomaticNotices;
         _startWithWindows.Checked = _startup.IsEnabled;
