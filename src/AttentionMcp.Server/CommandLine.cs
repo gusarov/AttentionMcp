@@ -331,7 +331,7 @@ public sealed class CommandLine
                                    hub mode: waits for this agent's mail, prints it, marks it read and exits (prints "no mail" on
                                    timeout; default: wait until mail arrives). Run it as a background task to be woken by mail.
                                    --scope all also takes mail addressed to this whole machine
-        AttentionMcp.Server hub-headers   headersHelper for the hub: prints Authorization, X-Attention-Machine and X-Attention-Agent-Link
+        AttentionMcp.Server hub-headers   headersHelper for the hub: prints the token, this PC and the agent identity
         AttentionMcp.Server uninstall-claude-code [--no-mcp] [--settings PATH]
         AttentionMcp.Server claude-hook   Claude Code hook handler (reads the hook JSON on stdin)
         """);
