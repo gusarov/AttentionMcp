@@ -23,6 +23,10 @@ public partial class App : Application
     private CancellationTokenSource? _hubCts;
     private Task? _hubTask;
     private Task? _presenceTask;
+    private WindowsPresence? _windowsPresence;
+    private PresenceMonitor? _presence;
+    private CancellationTokenSource? _presenceCts;
+    private Task? _presenceMonitorTask;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -73,11 +77,23 @@ public partial class App : Application
             _saveTimer.Start();
         });
 
-        _coordinator = new NotificationCoordinator(_store, settings, Dispatcher);
+        _windowsPresence = new WindowsPresence();
+        var idle = new UserIdleTime();
+        _presence = new PresenceMonitor(idle.Current, _windowsPresence.IsBusy, _windowsPresence.IsLocked, TimeProvider.System);
+        _coordinator = new NotificationCoordinator(_store, settings, _presence, Dispatcher);
         ToastNotificationManagerCompat.OnActivated += _coordinator.OnToastActivated;
 
         _guard = new LoopGuard(_store, TimeProvider.System, () => settings.Current.LoopGuard);
         _tray = new TrayIcon(_store, settings, _coordinator, _guard, new StartupRegistration(), Dispatcher, Shutdown);
+        _presence.Changed += (_, presence) =>
+        {
+            _tray.SetPresenceStatus(PresenceStatus(presence));
+            Log($"Presence: {presence}", null);
+        };
+        _tray.SetPresenceStatus(PresenceStatus(_presence.Current));
+        Log($"Presence at start: {_presence.Current}", null);
+        _presenceCts = new CancellationTokenSource();
+        _presenceMonitorTask = Task.Run(() => _presence.RunAsync(_presenceCts.Token));
 
         _pipeServer = new AttentionPipeServer(AttentionEndpoint.ForCurrentUser(), _store, serializer, _guard);
         _pipeServer.ShutdownRequested += (_, _) => Dispatcher.BeginInvoke(Shutdown);
@@ -151,9 +167,9 @@ public partial class App : Application
         _hubCts = new CancellationTokenSource();
         _hubTask = Task.Run(() => subscription.RunAsync(_hubCts.Token));
 
-        // Lets the hub know someone is at this PC (machine name only), at most once a minute while active.
-        var idle = new UserIdleTime();
-        var presence = new HubPresence(rest, idle.Current, TimeProvider.System);
+        // Lets the hub know whether the user is at this PC (machine name and active/busy/away only).
+        var monitor = _presence!;
+        var presence = new HubPresence(rest, () => monitor.Current, TimeProvider.System);
         _presenceTask = Task.Run(() => presence.RunAsync(_hubCts.Token));
     }
 
@@ -168,6 +184,9 @@ public partial class App : Application
         }
 
         _hubCts?.Cancel();
+        _presenceCts?.Cancel();
+        _presenceMonitorTask?.Wait(TimeSpan.FromSeconds(2));
+        _windowsPresence?.Dispose();
         _hubTask?.Wait(TimeSpan.FromSeconds(2));
         _presenceTask?.Wait(TimeSpan.FromSeconds(2));
         _hubMirror?.Dispose();
@@ -181,6 +200,14 @@ public partial class App : Application
         _instanceMutex?.Dispose();
         base.OnExit(e);
     }
+
+    private static string? PresenceStatus(UserPresence presence) => presence switch
+    {
+        UserPresence.Busy => "You: busy (presenting, full screen or Focus), popups held",
+        UserPresence.Locked => "You: locked, popups held",
+        UserPresence.Idle => "You: idle",
+        _ => null,
+    };
 
     private void SaveHistory()
     {
@@ -208,7 +235,7 @@ public partial class App : Application
 
         try
         {
-            File.AppendAllText(_logPath, $"{DateTimeOffset.Now:O} {message}: {exception}{Environment.NewLine}");
+            File.AppendAllText(_logPath, $"{DateTimeOffset.Now:O} {message}{(exception is null ? "" : $": {exception}")}{Environment.NewLine}");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

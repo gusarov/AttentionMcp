@@ -9,6 +9,9 @@ public sealed class HostSettings
 
     public bool SoundEnabled { get; set; } = true;
 
+    /// <summary>Hold popups while presenting, in a full-screen app, with Focus on or with the screen locked.</summary>
+    public bool RespectPresence { get; set; } = true;
+
     public bool ToastsEnabled { get; set; } = true;
 
     /// <summary>

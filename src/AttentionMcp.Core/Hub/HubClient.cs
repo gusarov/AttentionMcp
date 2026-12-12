@@ -146,10 +146,13 @@ public sealed class HubClient
         return true;
     }
 
-    /// <summary>Tells the hub someone is at this PC (POST /api/attention/presence); the machine comes from X-Attention-Machine.</summary>
-    public async Task PostPresenceAsync(CancellationToken cancellationToken)
+    /// <summary>
+    /// Tells the hub whether the user is at this PC (POST /api/attention/presence): state is active, busy or away; the machine comes
+    /// from X-Attention-Machine.
+    /// </summary>
+    public async Task PostPresenceAsync(string state, CancellationToken cancellationToken)
     {
-        using var response = await SendAsync(HttpMethod.Post, "api/attention/presence", JsonContent.Create(new { }, options: _json), cancellationToken).ConfigureAwait(false);
+        using var response = await SendAsync(HttpMethod.Post, "api/attention/presence", JsonContent.Create(new { state }, options: _json), cancellationToken).ConfigureAwait(false);
         await EnsureSuccessAsync(response, "report presence", cancellationToken).ConfigureAwait(false);
     }
 

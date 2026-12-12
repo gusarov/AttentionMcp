@@ -341,7 +341,7 @@ public sealed class HubPresenceTests : IDisposable
     private readonly string _tokenPath = Path.Combine(Path.GetTempPath(), $"hub-token-{Guid.NewGuid():N}");
     private readonly FakeHub _hub = new() { Reply = _ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") } };
     private readonly HubClient _client;
-    private TimeSpan _idle = TimeSpan.FromSeconds(5);
+    private UserPresence _presence = UserPresence.Active;
 
     public HubPresenceTests()
     {
@@ -351,10 +351,12 @@ public sealed class HubPresenceTests : IDisposable
 
     public void Dispose() => File.Delete(_tokenPath);
 
+    private HubPresence Presence() => new(_client, () => _presence, _time);
+
     [Fact]
     public async Task PostsWhileActive_AtMostOncePerMinute()
     {
-        var presence = new HubPresence(_client, () => _idle, _time);
+        var presence = Presence();
 
         Assert.True(await presence.CheckAsync(CancellationToken.None));
         _time.Advance(TimeSpan.FromSeconds(30));
@@ -365,31 +367,127 @@ public sealed class HubPresenceTests : IDisposable
         var sent = _hub.Requests[0];
         Assert.Equal("POST", sent.Method);
         Assert.Equal("https://hub.test/api/attention/presence", sent.Url);
-        Assert.Equal("{}", sent.Body);
+        Assert.Equal("""{"state":"active"}""", sent.Body);
         Assert.Equal(Environment.MachineName, sent.Machine);
         Assert.Equal(2, _hub.Requests.Count);
     }
 
     [Fact]
-    public async Task StaysQuietWhileIdle()
+    public async Task StaysQuiet_WhenAwayAtStartup()
     {
-        _idle = TimeSpan.FromMinutes(2);
-        var presence = new HubPresence(_client, () => _idle, _time);
+        _presence = UserPresence.Idle;
+        var presence = Presence();
 
         Assert.False(await presence.CheckAsync(CancellationToken.None));
+        _time.Advance(TimeSpan.FromMinutes(2));
+        Assert.False(await presence.CheckAsync(CancellationToken.None));
         Assert.Empty(_hub.Requests);
+    }
+
+    [Fact]
+    public async Task PostsEachChangeAtOnce_AndAwayOnlyOnce()
+    {
+        var presence = Presence();
+        Assert.True(await presence.CheckAsync(CancellationToken.None));
+
+        _time.Advance(TimeSpan.FromSeconds(5));
+        _presence = UserPresence.Busy;
+        Assert.True(await presence.CheckAsync(CancellationToken.None));
+
+        _time.Advance(TimeSpan.FromSeconds(5));
+        _presence = UserPresence.Locked;
+        Assert.True(await presence.CheckAsync(CancellationToken.None));
+
+        _time.Advance(TimeSpan.FromMinutes(5));
+        _presence = UserPresence.Idle;
+        Assert.False(await presence.CheckAsync(CancellationToken.None));
+
+        _time.Advance(TimeSpan.FromSeconds(5));
+        _presence = UserPresence.Active;
+        Assert.True(await presence.CheckAsync(CancellationToken.None));
+
+        Assert.Equal(
+            ["""{"state":"active"}""", """{"state":"busy"}""", """{"state":"away"}""", """{"state":"active"}"""],
+            _hub.Requests.Select(r => r.Body));
+    }
+
+    [Fact]
+    public async Task RepeatsBusy_OncePerMinute()
+    {
+        _presence = UserPresence.Busy;
+        var presence = Presence();
+
+        Assert.True(await presence.CheckAsync(CancellationToken.None));
+        _time.Advance(TimeSpan.FromSeconds(55));
+        Assert.False(await presence.CheckAsync(CancellationToken.None));
+        _time.Advance(TimeSpan.FromSeconds(5));
+        Assert.True(await presence.CheckAsync(CancellationToken.None));
     }
 
     [Fact]
     public async Task AFailedPost_IsNotRetriedOnEveryCheck()
     {
         _hub.Reply = _ => new HttpResponseMessage(HttpStatusCode.BadGateway);
-        var presence = new HubPresence(_client, () => _idle, _time);
+        var presence = Presence();
 
         Assert.False(await presence.CheckAsync(CancellationToken.None));
         _time.Advance(TimeSpan.FromSeconds(30));
         Assert.False(await presence.CheckAsync(CancellationToken.None));
 
         Assert.Single(_hub.Requests);
+    }
+}
+
+public sealed class PresenceMonitorTests
+{
+    private readonly FakeTimeProvider _time = new();
+    private TimeSpan _idle = TimeSpan.FromSeconds(1);
+    private bool _busy;
+    private bool _locked;
+
+    private PresenceMonitor Monitor() => new(() => _idle, () => _busy, () => _locked, _time);
+
+    [Fact]
+    public void LockedWinsOverBusy_AndBusyOverIdle()
+    {
+        var monitor = Monitor();
+        Assert.Equal(UserPresence.Active, monitor.Current);
+
+        _idle = PresenceMonitor.IdleAfter;
+        Assert.Equal(UserPresence.Idle, monitor.Check());
+
+        _busy = true;
+        Assert.Equal(UserPresence.Busy, monitor.Check());
+
+        _locked = true;
+        Assert.Equal(UserPresence.Locked, monitor.Check());
+    }
+
+    [Fact]
+    public void RaisesChanged_OnlyOnTransitions()
+    {
+        var monitor = Monitor();
+        var seen = new List<UserPresence>();
+        monitor.Changed += (_, p) => seen.Add(p);
+
+        monitor.Check();
+        _busy = true;
+        monitor.Check();
+        monitor.Check();
+        _busy = false;
+        monitor.Check();
+
+        Assert.Equal([UserPresence.Busy, UserPresence.Active], seen);
+    }
+
+    [Theory]
+    [InlineData(UserPresence.Active, false, "active")]
+    [InlineData(UserPresence.Idle, false, "away")]
+    [InlineData(UserPresence.Busy, true, "busy")]
+    [InlineData(UserPresence.Locked, true, "away")]
+    public void MapsToPopupHoldAndHubState(UserPresence presence, bool holds, string hubState)
+    {
+        Assert.Equal(holds, presence.HoldsPopups());
+        Assert.Equal(hubState, presence.HubState());
     }
 }

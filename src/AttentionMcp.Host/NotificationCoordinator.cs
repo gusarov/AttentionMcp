@@ -12,6 +12,8 @@ public sealed class NotificationCoordinator : IDisposable
     private readonly Dispatcher _dispatcher;
     private readonly Dictionary<string, PopupWindow> _popups = new(StringComparer.Ordinal);
     private readonly List<string> _deferred = [];
+    private readonly HashSet<string> _held = new(StringComparer.Ordinal);
+    private readonly PresenceMonitor _presence;
     private readonly PopupStack _stack;
     private readonly ToastPresenter _toasts = new();
     private readonly AttentionSounds _sounds = new();
@@ -19,20 +21,73 @@ public sealed class NotificationCoordinator : IDisposable
     private readonly AgentWindowActivator _activator = new();
     private readonly MarkdownLiteRenderer _renderer = new();
     private OverflowCard? _overflowCard;
+    private bool _holding;
 
-    public NotificationCoordinator(AttentionRequestStore store, SettingsStore settings, Dispatcher dispatcher)
+    public NotificationCoordinator(AttentionRequestStore store, SettingsStore settings, PresenceMonitor presence, Dispatcher dispatcher)
     {
+        _presence = presence;
         _stack = new PopupStack(() => settings.Current.PopupPosition);
         _store = store;
         _settings = settings;
         _dispatcher = dispatcher;
         _store.Submitted += OnSubmitted;
         _store.Resolved += OnResolved;
+        _presence.Changed += OnPresenceChanged;
+        _holding = Holding;
     }
 
     public event EventHandler? HistoryRequested;
 
     private int MaxVisible => Math.Max(1, _settings.Current.MaxVisiblePopups);
+
+    /// <summary>Presenting, full screen, Focus or a locked screen: popups wait, unless the user turned this off.</summary>
+    private bool Holding => _settings.Current.RespectPresence && _presence.Current.HoldsPopups();
+
+    /// <summary>
+    /// Hides visible popups when the user becomes busy or locked, and brings them back with the held ones once they're available.
+    /// Called on presence changes and when the setting changes.
+    /// </summary>
+    public void ApplyPresence()
+    {
+        var holding = Holding;
+        if (holding == _holding)
+        {
+            return;
+        }
+
+        _holding = holding;
+        if (holding)
+        {
+            foreach (var popup in _popups.Values)
+            {
+                popup.Conceal();
+            }
+
+            _overflowCard?.Hide();
+            return;
+        }
+
+        foreach (var popup in _popups.Values)
+        {
+            popup.Unconceal();
+        }
+
+        _overflowCard?.Show();
+        var held = _held
+            .Select(id => _store.Get(id))
+            .Where(r => r?.Response.Status == AttentionStatus.Pending)
+            .Select(r => r!.Request)
+            .OrderBy(r => r.CreatedAt)
+            .ToList();
+        _held.Clear();
+        foreach (var request in held)
+        {
+            ShowOrDefer(request, activate: false);
+        }
+
+        PromoteDeferred();
+        _stack.Layout();
+    }
 
     /// <summary>Shows the popup regardless of the visible cap (explicit user action).</summary>
     public void ShowPopup(string requestId, bool activate)
@@ -43,6 +98,7 @@ public sealed class NotificationCoordinator : IDisposable
             return;
         }
 
+        _held.Remove(requestId);
         if (_deferred.Remove(requestId))
         {
             UpdateOverflowCard();
@@ -139,6 +195,7 @@ public sealed class NotificationCoordinator : IDisposable
     {
         _store.Submitted -= OnSubmitted;
         _store.Resolved -= OnResolved;
+        _presence.Changed -= OnPresenceChanged;
     }
 
     private bool ShowOrDefer(AttentionRequest request, bool activate)
@@ -161,6 +218,12 @@ public sealed class NotificationCoordinator : IDisposable
     private void PromoteDeferred()
     {
         _deferred.RemoveAll(id => _store.Get(id)?.Response.Status != AttentionStatus.Pending);
+        if (_holding)
+        {
+            UpdateOverflowCard();
+            return;
+        }
+
         while (_deferred.Count > 0 && _popups.Count < MaxVisible)
         {
             var id = _deferred[0];
@@ -201,6 +264,8 @@ public sealed class NotificationCoordinator : IDisposable
 
     private void OnSubmitted(object? sender, AttentionRecord record) => _dispatcher.BeginInvoke(() => Present(record.Request));
 
+    private void OnPresenceChanged(object? sender, UserPresence presence) => _dispatcher.BeginInvoke(ApplyPresence);
+
     private void OnResolved(object? sender, AttentionRecord record) => _dispatcher.BeginInvoke(() =>
     {
         if (_popups.Remove(record.Request.Id, out var popup))
@@ -208,6 +273,7 @@ public sealed class NotificationCoordinator : IDisposable
             popup.CloseFromHost();
         }
 
+        _held.Remove(record.Request.Id);
         if (_deferred.Remove(record.Request.Id))
         {
             UpdateOverflowCard();
@@ -227,6 +293,19 @@ public sealed class NotificationCoordinator : IDisposable
         var urgent = request.Level == AttentionLevel.Urgent;
         var quiet = settings.DoNotDisturb && !urgent;
         var popupWanted = request.Popup && !quiet;
+        if (popupWanted && _holding)
+        {
+            // Nothing over a presentation or a locked screen: no window, sound or focus. The popup shows once the user is back;
+            // meanwhile the toast waits in the Action Center, with a banner only for urgent items (Windows may still hold it).
+            _held.Add(request.Id);
+            if (request.Toast && settings.ToastsEnabled)
+            {
+                _toasts.Show(request, suppressBanner: !urgent, canOpen: _activator.CanActivate(request));
+            }
+
+            return;
+        }
+
         var popupShown = popupWanted && ShowOrDefer(request, activate: urgent);
 
         if (request.Toast && settings.ToastsEnabled)

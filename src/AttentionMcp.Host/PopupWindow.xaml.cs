@@ -22,6 +22,7 @@ public partial class PopupWindow : Window
     private TimeSpan? _autoHide;
     private int _progressGeneration;
     private bool _responded;
+    private bool _concealed;
 
     public PopupWindow(
         AttentionRequest request,
@@ -99,6 +100,7 @@ public partial class PopupWindow : Window
 
     public void Reveal(bool activate)
     {
+        _concealed = false;
         if (WindowState == WindowState.Minimized)
         {
             WindowState = WindowState.Normal;
@@ -118,6 +120,29 @@ public partial class PopupWindow : Window
         }
 
         Attract();
+    }
+
+    /// <summary>Hidden while the user is presenting or locked: no reminders, flashing or auto-hide until <see cref="Unconceal"/>.</summary>
+    public void Conceal()
+    {
+        _concealed = true;
+        PauseAutoHide();
+        Hide();
+    }
+
+    public void Unconceal()
+    {
+        if (!_concealed)
+        {
+            return;
+        }
+
+        _concealed = false;
+        Show();
+        if (_autoHide is not null)
+        {
+            StartProgress();
+        }
     }
 
     public void Attract()
@@ -315,7 +340,7 @@ public partial class PopupWindow : Window
     private void OnTick()
     {
         var now = DateTimeOffset.UtcNow;
-        if (_request.Persistent && (now - _lastReminder).TotalSeconds >= _settings.PersistentReminderSeconds)
+        if (!_concealed && _request.Persistent && (now - _lastReminder).TotalSeconds >= _settings.PersistentReminderSeconds)
         {
             _lastReminder = now;
             if (_settings.SoundEnabled)
