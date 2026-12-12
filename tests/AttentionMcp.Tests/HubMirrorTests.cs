@@ -144,6 +144,23 @@ public sealed class HubMirrorTests : IDisposable
     }
 
     [Fact]
+    public void UnreadMailReminder_OpensTheSessionTheMailIsFor()
+    {
+        HubItem Reminder(string to) => Ask("r") with { Kind = HubItemKind.Notify, Source = "agent mail", Title = $"Unread message for {to}" };
+
+        var here = _mirror.ToRequest(Reminder("work-pc/local_abc"));
+        var elsewhere = _mirror.ToRequest(Reminder("laptop/local_abc"));
+        var alias = _mirror.ToRequest(Reminder("quotaly-devops"));
+        var forged = _mirror.ToRequest(Reminder("work-pc/local_abc&x=1") with { });
+
+        Assert.Equal("claude://code/continue?session=local_abc", here.Origin!.SessionLink);
+        Assert.Equal(SessionLinks.ClaudeWeb, elsewhere.Origin!.WebLink);
+        Assert.Null(elsewhere.Origin.SessionLink);
+        Assert.Null(alias.Origin);
+        Assert.Null(forged.Origin?.SessionLink);
+    }
+
+    [Fact]
     public void FromAnotherPc_OnlyClaudeItemsGetTheClaudeAiLink()
     {
         var claudeCli = _mirror.ToRequest(Ask("a1") with { Client = new HubClientInfo { Machine = "LAPTOP", Name = "claude-code" } });

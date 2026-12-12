@@ -12,6 +12,9 @@ public enum IpcOperation
     Cancel,
     List,
     Shutdown,
+
+    /// <summary>wait-mail: block until the host's hub stream sees mail that may be for <see cref="IpcCommand.AgentKey"/>.</summary>
+    WaitMail,
 }
 
 public sealed record IpcCommand
@@ -30,6 +33,12 @@ public sealed record IpcCommand
     public string? Reason { get; init; }
 
     public bool PendingOnly { get; init; }
+
+    /// <summary>For WaitMail: the waiting agent's hub key, e.g. x/local_….</summary>
+    public string? AgentKey { get; init; }
+
+    /// <summary>For WaitMail: mail seen by the host at or after this time also counts (the caller was reading its inbox).</summary>
+    public DateTimeOffset? Since { get; init; }
 }
 
 public sealed record IpcReply
@@ -44,6 +53,9 @@ public sealed record IpcReply
     public AttentionResponse? Response { get; init; }
 
     public IReadOnlyList<AttentionRecord>? Records { get; init; }
+
+    /// <summary>For WaitMail: true when mail may have arrived, false on timeout.</summary>
+    public bool? MailArrived { get; init; }
 }
 
 public sealed record AttentionEndpoint(string PipeName)

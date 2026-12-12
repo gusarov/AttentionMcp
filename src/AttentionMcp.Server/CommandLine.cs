@@ -67,7 +67,11 @@ public sealed class CommandLine
                 TimeSpan? timeout = Single(options, "timeout") is { } seconds
                     ? TimeSpan.FromSeconds(int.Parse(seconds, System.Globalization.CultureInfo.InvariantCulture))
                     : null;
-                await new AgentMailWaiter(hub, TimeProvider.System).WaitAsync(Console.Out, scope == "agent", timeout, cancellationToken);
+                // A desktop session waits on the local host's hub stream; anything else long-polls the hub.
+                var signal = HostMailSignal.AgentKey(Environment.MachineName, SessionLinks.FromEnvironment()) is { } key
+                    ? new HostMailSignal(_client, key)
+                    : null;
+                await new AgentMailWaiter(hub, TimeProvider.System, signal).WaitAsync(Console.Out, scope == "agent", timeout, cancellationToken);
                 return 0;
 
             default:

@@ -105,8 +105,38 @@ public sealed class HubMirror : IDisposable
             Source = source,
             Session = item.Client.McpSession ?? "",
             CreatedAt = item.CreatedAt,
-            Origin = OriginOf(item, here),
+            Origin = MailTargetOrigin(item) ?? OriginOf(item, here),
         };
+    }
+
+    /// <summary>
+    /// The hub's reminder for unread agent mail (source "agent mail", title "Unread message for &lt;key&gt;") opens the session
+    /// the mail is for: its claude:// link when that session runs on this PC, claude.ai's session list when it runs elsewhere.
+    /// </summary>
+    private AttentionOrigin? MailTargetOrigin(HubItem item)
+    {
+        const string prefix = "Unread message for ";
+        if (item.Source != "agent mail" || !item.Title.StartsWith(prefix, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        var target = item.Title[prefix.Length..].Trim();
+        var slash = target.IndexOf('/', StringComparison.Ordinal);
+        if (slash <= 0 || !target[(slash + 1)..].StartsWith("local_", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        var link = "claude://code/continue?session=" + target[(slash + 1)..];
+        if (!SessionLinks.IsAllowed(link))
+        {
+            return null;
+        }
+
+        return string.Equals(target[..slash], _machine, StringComparison.OrdinalIgnoreCase)
+            ? new AttentionOrigin { Agent = "Claude Code", SessionLink = link }
+            : new AttentionOrigin { Agent = "Claude Code", WebLink = SessionLinks.ClaudeWeb };
     }
 
     /// <summary>
