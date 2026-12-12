@@ -27,6 +27,7 @@ public partial class App : Application
     private PresenceMonitor? _presence;
     private CancellationTokenSource? _presenceCts;
     private Task? _presenceMonitorTask;
+    private readonly AgentMailRelay _mailRelay = new(TimeProvider.System);
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -95,7 +96,7 @@ public partial class App : Application
         _presenceCts = new CancellationTokenSource();
         _presenceMonitorTask = Task.Run(() => _presence.RunAsync(_presenceCts.Token));
 
-        _pipeServer = new AttentionPipeServer(AttentionEndpoint.ForCurrentUser(), _store, serializer, _guard);
+        _pipeServer = new AttentionPipeServer(AttentionEndpoint.ForCurrentUser(), _store, serializer, _guard, _mailRelay);
         _pipeServer.ShutdownRequested += (_, _) => Dispatcher.BeginInvoke(Shutdown);
         _pipeServer.Faulted += (_, ex) => Log("Pipe listener error", ex);
         _pipeServer.Start();
@@ -153,9 +154,22 @@ public partial class App : Application
         });
 
         var subscription = new HubSubscription(stream, TimeProvider.System);
-        subscription.EventReceived += (_, hubEvent) => _hubMirror.Apply(hubEvent);
+        var unclaimed = new UnclaimedMailNotifier(rest, _store!, Environment.MachineName, TimeProvider.System);
+        subscription.EventReceived += (_, hubEvent) =>
+        {
+            if (hubEvent is { Type: HubEventType.Message, Message: { } mail })
+            {
+                // Wakes local wait-mail callers; mail for the whole PC gets a popup if no agent reads it.
+                _mailRelay.Publish(mail);
+                unclaimed.Observe(mail, _hubCts!.Token);
+                return;
+            }
+
+            _hubMirror.Apply(hubEvent);
+        };
         subscription.StateChanged += (_, state) =>
         {
+            _mailRelay.SetConnected(state.Connected);
             _tray!.SetHubStatus(state.Connected ? "Hub: connected" : $"Hub: offline{(state.Failure?.Status is { } code ? $" ({(int)code})" : "")}");
             if (state.Failure is { } failure)
             {

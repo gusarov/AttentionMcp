@@ -45,6 +45,10 @@ public sealed class AttentionClient
     public Task<IpcReply> PingAsync(bool launchIfMissing, CancellationToken cancellationToken) =>
         SendAsync(new IpcCommand { Op = IpcOperation.Ping }, launchIfMissing, cancellationToken);
 
+    /// <summary>Blocks until the host's hub stream sees mail that may be for this agent, or the wait ends.</summary>
+    public Task<IpcReply> WaitMailAsync(string agentKey, DateTimeOffset since, int waitSeconds, CancellationToken cancellationToken) =>
+        SendAsync(new IpcCommand { Op = IpcOperation.WaitMail, AgentKey = agentKey, Since = since, WaitSeconds = waitSeconds }, launchIfMissing: false, cancellationToken);
+
     public Task<IpcReply> ShutdownAsync(CancellationToken cancellationToken) =>
         SendAsync(new IpcCommand { Op = IpcOperation.Shutdown }, launchIfMissing: false, cancellationToken);
 

@@ -116,6 +116,146 @@ public sealed class AgentMailTests : IDisposable
         Assert.Contains("> [agent mail from owner", text);
     }
 
+    [Fact]
+    public async Task WithARelay_ReadsAtOnce_ThenWaitsOnTheHost_ThenReadsAgain()
+    {
+        var polls = 0;
+        _hub.Reply = r => IsAck(r) ? new HttpResponseMessage(HttpStatusCode.OK)
+            : ++polls == 1 ? Inbox() : Inbox(Message("m1", "cad614/copilot", "hi", "2026-12-11T10:00:01Z"));
+        var signal = new FakeSignal(true);
+
+        Assert.Equal(1, await new AgentMailWaiter(_client, _time, signal).WaitAsync(_output, agentOnly: true, timeout: null, CancellationToken.None));
+
+        Assert.Equal(
+            ["https://hub.test/api/messages/inbox?waitSeconds=0&peek=true&scope=agent", "https://hub.test/api/messages/inbox?waitSeconds=0&peek=true&scope=agent"],
+            _hub.Requests.Where(q => !IsAck(q)).Select(q => q.Url));
+        Assert.Equal([(_time.GetUtcNow(), AgentMailWaiter.RelayWait)], signal.Waits);
+    }
+
+    [Fact]
+    public async Task WithoutARelay_LongPollsTheHub_ThenTriesTheRelayAgain()
+    {
+        var polls = 0;
+        _hub.Reply = r => IsAck(r) ? new HttpResponseMessage(HttpStatusCode.OK)
+            : ++polls < 3 ? Inbox() : Inbox(Message("m1", "cad614/copilot", "hi", "2026-12-11T10:00:01Z"));
+        var signal = new FakeSignal(null);
+
+        Assert.Equal(1, await new AgentMailWaiter(_client, _time, signal).WaitAsync(_output, agentOnly: true, timeout: null, CancellationToken.None));
+
+        Assert.Equal(
+            ["waitSeconds=0", "waitSeconds=600", "waitSeconds=0"],
+            _hub.Requests.Where(q => !IsAck(q)).Select(q => q.Url.Split('?')[1].Split('&')[0]));
+        Assert.Single(signal.Waits);
+    }
+
+    [Fact]
+    public async Task Relay_WakesTheWaiterTheMailIsFor_AndAliasOrMachineMailWakesAll()
+    {
+        var relay = new AgentMailRelay(_time);
+        relay.SetConnected(true);
+        var mine = relay.WaitAsync("x/local_abc", _time.GetUtcNow(), TimeSpan.FromMinutes(2), CancellationToken.None);
+        var other = relay.WaitAsync("x/local_other", _time.GetUtcNow(), TimeSpan.FromMinutes(2), CancellationToken.None);
+
+        relay.Publish(new HubMessage { Id = "m1", To = "X/LOCAL_ABC" });
+        Assert.True(await mine);
+        Assert.False(other.IsCompleted);
+
+        relay.Publish(new HubMessage { Id = "m2", To = "quotaly-devops" });
+        Assert.True(await other);
+    }
+
+    [Fact]
+    public async Task Relay_CountsMailThatCameWhileTheWaiterWasReading()
+    {
+        var relay = new AgentMailRelay(_time);
+        relay.SetConnected(true);
+        var since = _time.GetUtcNow();
+        _time.Advance(TimeSpan.FromSeconds(1));
+        relay.Publish(new HubMessage { Id = "m1", To = "x/local_abc" });
+
+        Assert.True(await relay.WaitAsync("x/local_abc", since, TimeSpan.FromMinutes(2), CancellationToken.None));
+        Assert.False(relay.WaitAsync("x/local_abc", _time.GetUtcNow().AddSeconds(1), TimeSpan.FromMinutes(2), CancellationToken.None).IsCompleted);
+    }
+
+    [Fact]
+    public async Task Relay_TimesOut_AndAStreamDropWakesEveryone()
+    {
+        var relay = new AgentMailRelay(_time);
+        relay.SetConnected(true);
+        var timing = relay.WaitAsync("x/local_abc", _time.GetUtcNow(), TimeSpan.FromSeconds(30), CancellationToken.None);
+        _time.Advance(TimeSpan.FromSeconds(30));
+        Assert.False(await timing);
+
+        var dropped = relay.WaitAsync("x/local_abc", _time.GetUtcNow(), TimeSpan.FromMinutes(2), CancellationToken.None);
+        relay.SetConnected(false);
+        Assert.False(await dropped);
+        Assert.False(relay.Connected);
+    }
+
+    [Fact]
+    public async Task HostSignal_OverThePipe_WakesOnMail_AndSaysNoRelayWhenTheStreamIsDown()
+    {
+        var endpoint = new AttentionEndpoint($"AttentionMcp-test-{Guid.NewGuid():N}");
+        var serializer = new IpcSerializer();
+        using var store = new AttentionRequestStore(TimeProvider.System);
+        var relay = new AgentMailRelay(TimeProvider.System);
+        await using var server = new AttentionPipeServer(endpoint, store, serializer, mail: relay);
+        server.Start();
+        var signal = new HostMailSignal(new AttentionClient(endpoint, serializer, launcher: null), "x/local_abc");
+
+        Assert.Null(await signal.WaitAsync(DateTimeOffset.UtcNow, TimeSpan.FromSeconds(5), CancellationToken.None));
+
+        relay.SetConnected(true);
+        var waiting = signal.WaitAsync(DateTimeOffset.UtcNow, TimeSpan.FromSeconds(30), CancellationToken.None);
+        await Task.Delay(300);
+        relay.Publish(new HubMessage { Id = "m1", To = "x/local_abc" });
+        Assert.True(await waiting.WaitAsync(TimeSpan.FromSeconds(10)));
+    }
+
+    [Fact]
+    public async Task HostSignal_WithoutAHost_SaysNoRelay()
+    {
+        var signal = new HostMailSignal(
+            new AttentionClient(new AttentionEndpoint($"AttentionMcp-test-{Guid.NewGuid():N}"), new IpcSerializer(), launcher: null), "x/local_abc");
+
+        Assert.Null(await signal.WaitAsync(DateTimeOffset.UtcNow, TimeSpan.FromSeconds(5), CancellationToken.None));
+    }
+
+    [Theory]
+    [InlineData("X", Link, "x/local_abc")]
+    [InlineData("X", null, null)]
+    [InlineData("X", "https://example.com/?session=local_abc", null)]
+    public void AgentKey_IsTheMachineAndDesktopSession(string machine, string? link, string? key) =>
+        Assert.Equal(key, HostMailSignal.AgentKey(machine, link));
+
+    [Fact]
+    public async Task UnclaimedMachineMail_PopsUpAfterTheGrace_OnlyIfStillUnread()
+    {
+        using var store = new AttentionRequestStore(_time);
+        var notifier = new UnclaimedMailNotifier(_client, store, "X", _time);
+        var unread = true;
+        _hub.Reply = _ => unread ? Inbox(Message("m1", "cad614/copilot", "build is red", "2026-12-11T10:00:01Z", "ci-bot")) : Inbox();
+
+        Assert.Null(notifier.Observe(new HubMessage { Id = "m1", To = "x/local_abc" }, CancellationToken.None));
+
+        var mail = new HubMessage { Id = "m1", From = "cad614/copilot", FromName = "ci-bot", To = "x", Text = "build is red" };
+        var check = notifier.Observe(mail, CancellationToken.None)!;
+        Assert.Empty(_hub.Requests);
+        _time.Advance(UnclaimedMailNotifier.Grace);
+        await check;
+
+        var popup = store.List(pendingOnly: true).Single().Request;
+        Assert.Equal("Unclaimed mail for X from ci-bot", popup.Title);
+        Assert.StartsWith("build is red", popup.Message);
+        Assert.Equal("https://hub.test/api/messages/inbox?waitSeconds=0&peek=true", _hub.Requests.Single().Url);
+
+        unread = false;
+        var second = notifier.Observe(mail with { Id = "m2" }, CancellationToken.None)!;
+        _time.Advance(UnclaimedMailNotifier.Grace);
+        await second;
+        Assert.Single(store.List(pendingOnly: true));
+    }
+
     private AgentMailWaiter Waiter() => new(_client, _time);
 
     private static bool IsAck(SentRequest request) => request.Url.EndsWith("/ack", StringComparison.Ordinal);
@@ -132,6 +272,17 @@ public sealed class AgentMailTests : IDisposable
 
     private static HttpResponseMessage Inbox(params JsonObject[] messages) =>
         new(HttpStatusCode.OK) { Content = new StringContent(new JsonArray(messages).ToJsonString(), Encoding.UTF8, "application/json") };
+
+    private sealed class FakeSignal(bool? answer) : IMailSignal
+    {
+        public List<(DateTimeOffset Since, TimeSpan Timeout)> Waits { get; } = [];
+
+        public Task<bool?> WaitAsync(DateTimeOffset since, TimeSpan timeout, CancellationToken cancellationToken)
+        {
+            Waits.Add((since, timeout));
+            return Task.FromResult(answer);
+        }
+    }
 
     private sealed class BrokenWriter : StringWriter
     {

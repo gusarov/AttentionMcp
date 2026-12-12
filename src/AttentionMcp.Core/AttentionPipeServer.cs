@@ -9,16 +9,24 @@ namespace AttentionMcp.Core;
 public sealed class AttentionPipeServer : IAsyncDisposable
 {
     private static readonly TimeSpan MaxWait = TimeSpan.FromHours(1);
+    private static readonly TimeSpan MaxMailWait = TimeSpan.FromMinutes(10);
 
     private readonly AttentionEndpoint _endpoint;
     private readonly AttentionRequestStore _store;
     private readonly IpcSerializer _serializer;
     private readonly LoopGuard? _guard;
+    private readonly Hub.AgentMailRelay? _mail;
     private readonly CancellationTokenSource _cts = new();
     private Task? _acceptLoop;
 
-    public AttentionPipeServer(AttentionEndpoint endpoint, AttentionRequestStore store, IpcSerializer serializer, LoopGuard? guard = null)
+    public AttentionPipeServer(
+        AttentionEndpoint endpoint,
+        AttentionRequestStore store,
+        IpcSerializer serializer,
+        LoopGuard? guard = null,
+        Hub.AgentMailRelay? mail = null)
     {
+        _mail = mail;
         _endpoint = endpoint;
         _store = store;
         _serializer = serializer;
@@ -188,6 +196,18 @@ public sealed class AttentionPipeServer : IAsyncDisposable
 
             case IpcOperation.List:
                 return new IpcReply { Ok = true, Records = _store.List(command.PendingOnly).Where(r => !r.Request.IsSystem).ToList() };
+
+            case IpcOperation.WaitMail:
+                if (_mail is not { Connected: true })
+                {
+                    // Not in hub mode, or the stream is down: the caller polls the hub itself.
+                    return new IpcReply { Ok = false, Error = "The host has no hub stream for agent mail.", Code = "no_relay" };
+                }
+
+                var key = string.IsNullOrWhiteSpace(command.AgentKey) ? throw new InvalidDataException("WaitMail requires an agent key.") : command.AgentKey;
+                var mailWait = TimeSpan.FromSeconds(Math.Clamp(command.WaitSeconds, 0, MaxMailWait.TotalSeconds));
+                var arrived = await _mail.WaitAsync(key, command.Since ?? DateTimeOffset.MaxValue, mailWait, cancellationToken).ConfigureAwait(false);
+                return new IpcReply { Ok = true, MailArrived = arrived };
 
             case IpcOperation.Shutdown:
                 ShutdownRequested?.Invoke(this, EventArgs.Empty);

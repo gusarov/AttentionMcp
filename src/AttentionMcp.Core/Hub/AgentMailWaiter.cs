@@ -6,7 +6,8 @@ namespace AttentionMcp.Core.Hub;
 /// <summary>
 /// <c>wait-mail</c>: waits for this agent's mail on the hub, prints it and exits, so a Claude Code background task wakes the
 /// session when mail arrives. Messages are peeked, printed, and only then acknowledged, so a message is never marked read
-/// without having been delivered.
+/// without having been delivered. With a local host on the hub (<see cref="IMailSignal"/>) it waits there between quick inbox
+/// reads instead of holding a long-poll on the hub; without one it long-polls the hub.
 /// </summary>
 public sealed class AgentMailWaiter
 {
@@ -15,13 +16,18 @@ public sealed class AgentMailWaiter
 
     private static readonly TimeSpan[] Backoff = [TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(30)];
 
+    /// <summary>The longest wait on the host before reading the inbox again anyway.</summary>
+    public static readonly TimeSpan RelayWait = TimeSpan.FromMinutes(2);
+
     private readonly HubClient _client;
     private readonly TimeProvider _time;
+    private readonly IMailSignal? _signal;
 
-    public AgentMailWaiter(HubClient client, TimeProvider time)
+    public AgentMailWaiter(HubClient client, TimeProvider time, IMailSignal? signal = null)
     {
         _client = client;
         _time = time;
+        _signal = signal;
     }
 
     /// <param name="agentOnly">Only mail for this agent's key and alias; mail for the whole machine stays for check_inbox.</param>
@@ -31,6 +37,7 @@ public sealed class AgentMailWaiter
     {
         var deadline = timeout is { } t ? _time.GetUtcNow() + t : (DateTimeOffset?)null;
         var failures = 0;
+        var skipRelay = false;
         while (true)
         {
             var remaining = deadline is { } d ? d - _time.GetUtcNow() : MaxPoll;
@@ -41,10 +48,13 @@ public sealed class AgentMailWaiter
                 return 0;
             }
 
+            var viaRelay = _signal is not null && !skipRelay;
+            skipRelay = false;
+            var since = _time.GetUtcNow();
             IReadOnlyList<HubMessage> messages;
             try
             {
-                var wait = (int)Math.Ceiling(Math.Min(remaining.TotalSeconds, MaxPoll.TotalSeconds));
+                var wait = viaRelay ? 0 : (int)Math.Ceiling(Math.Min(remaining.TotalSeconds, MaxPoll.TotalSeconds));
                 messages = await _client.InboxAsync(wait, peek: true, agentOnly, cancellationToken).ConfigureAwait(false);
                 failures = 0;
             }
@@ -59,6 +69,15 @@ public sealed class AgentMailWaiter
 
             if (messages.Count == 0)
             {
+                if (viaRelay)
+                {
+                    var relayWait = remaining < RelayWait ? remaining : RelayWait;
+                    var arrived = await _signal!.WaitAsync(since, relayWait, cancellationToken).ConfigureAwait(false);
+
+                    // No relay (no host, an older host, or its stream is down): the next round long-polls the hub.
+                    skipRelay = arrived is null;
+                }
+
                 continue;
             }
 
