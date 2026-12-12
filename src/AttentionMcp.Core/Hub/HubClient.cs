@@ -194,6 +194,22 @@ public sealed class HubClient
             return null;
         }
 
+        if (type == HubEventType.Message)
+        {
+            try
+            {
+                return JsonSerializer.Deserialize<HubMessage>(message.Data, _json) is { } mail
+                    ? new HubEvent(null, type, [], mail)
+                    : null;
+            }
+            catch (JsonException ex)
+            {
+                // Tolerable: a mail event is only a wake-up hint; the mail itself stays in the inbox.
+                System.Diagnostics.Trace.TraceWarning($"Hub stream: skipping a message event that isn't valid JSON: {ex}");
+                return null;
+            }
+        }
+
         if (!long.TryParse(message.Id, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var sequence))
         {
             throw new HubException($"Hub stream: '{message.Event}' event has no numeric id ('{message.Id}').");

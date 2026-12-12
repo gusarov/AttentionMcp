@@ -109,16 +109,19 @@ public sealed class HubClientTests : IDisposable
             $"id: 7\nevent: snapshot\ndata: [{Item("a1", "pending")},{Item("a2", "pending")}]\n\n" +
             ": keepalive\n\n" +
             "id: 8\nevent: future_thing\ndata: {}\n\n" +
-            "event: message\ndata: {\"id\":\"m1\"}\n\n" +
+            "event: message\ndata: {\"id\":\"m1\",\"from\":\"cad614/copilot\",\"to\":\"x/local_abc\",\"text\":\"hi\"}\n\n" +
+            "event: message\ndata: not json\n\n" +
             "event: presence\ndata: {\"machine\":\"X\",\"at\":\"2026-12-11T12:00:00Z\"}\n\n" +
             $"id: 9\nevent: closed\ndata: {Item("a1", "answered", "Yes", "telegram")}\n\n");
 
         var events = await Collect(_client.StreamAsync(null, CancellationToken.None));
 
-        Assert.Equal([HubEventType.Snapshot, HubEventType.Closed], events.Select(e => e.Type));
+        Assert.Equal([HubEventType.Snapshot, HubEventType.Message, HubEventType.Closed], events.Select(e => e.Type));
         Assert.Equal(["a1", "a2"], events[0].Items.Select(i => i.Id));
-        Assert.Equal(9, events[1].Sequence);
-        Assert.Equal(AttentionStatus.Answered, events[1].Items[0].Status);
+        Assert.Null(events[1].Sequence);
+        Assert.Equal(("m1", "x/local_abc"), (events[1].Message!.Id, events[1].Message!.To));
+        Assert.Equal(9, events[2].Sequence);
+        Assert.Equal(AttentionStatus.Answered, events[2].Items[0].Status);
         Assert.Null(_hub.Requests.Single().LastEventId);
         Assert.Equal("text/event-stream", _hub.Requests.Single().Accept);
     }

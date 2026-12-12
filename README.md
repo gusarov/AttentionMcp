@@ -112,6 +112,15 @@ In hub mode, agents can also message each other through the hub with its `send_m
 
 Agents pick up mail with `check_inbox`. To be woken when mail arrives, a Claude Code session runs `AttentionMcp.Server wait-mail [--scope agent|all] [--timeout SECONDS]` as a background task. Claude Code wakes a session when its background task exits, even an idle one and in the desktop app, so no flags or restarts are needed. `wait-mail` long-polls the inbox with the session's own identity (`X-Attention-Agent-Link` from `CLAUDE_CODE_HOST_SESSION_ID`), without marking anything read. When mail arrives it prints each message under a `[agent mail from … id …, reply with send_message …]` line, then marks it read, and exits. Printing comes first, so a message is never marked read unseen. The default `--scope agent` takes only mail for this session's key and alias, and leaves mail for the whole machine to `check_inbox`. With `--timeout`, it prints `no mail` when time runs out. `install-claude-code --hub` writes the executable's full path into the guidance, so sessions can run it without looking for it.
 
+The desktop app already holds this PC's one hub stream, and the stream announces each new message. So a desktop session's `wait-mail` doesn't hold its own long-poll on the hub:
+- It reads its inbox once, then waits on the desktop app over the local pipe.
+- When a message arrives for its key, or for an alias or machine name, which can't be resolved locally, it reads its inbox again.
+- It still reads the inbox every 2 minutes in any case.
+
+Delivery doesn't depend on this relay: the inbox read (peek, print, ack) is the same. Without the desktop app, with an older one, or while its stream is down, `wait-mail` long-polls the hub as before.
+
+Mail sent to the whole PC (`to` is the machine name) goes to whichever agent there reads it first. If no agent has read it after 3 minutes, the desktop app shows it in a popup. It only peeks, so the mail stays for the agents. The hub's own 30-minute reminder for unread mail opens the session the mail is for: that session on this PC, or claude.ai's session list for a session on another PC.
+
 ### The hub protocol
 
 All endpoints are under `/api/`, with `Authorization: Bearer <token>`. A hub stores only the SHA-256 of each token, each with a label (e.g. `agent-<host>`, `notifier-<host>`), and answers 401 without a known token. JSON properties are camelCase, and enum values are lowercase snake_case (`timed_out`).
