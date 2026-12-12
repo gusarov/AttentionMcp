@@ -52,19 +52,18 @@ public sealed class HubClient
     private readonly HubToken _token;
     private readonly JsonSerializerOptions _json;
     private readonly SseReader _sse = new();
-    private readonly string? _agentLink;
+    private readonly AgentIdentity _agent;
 
-    /// <param name="agentLink">
-    /// Sent as X-Attention-Agent-Link so the hub files this client under the same agent key as the session's own MCP
-    /// calls (agent mail); only an allowed claude:// session link is sent.
+    /// <param name="agent">
+    /// Sent so the hub files this client under the same agent key as the session's own MCP calls (agent mail).
     /// </param>
-    public HubClient(HttpClient http, Uri baseUrl, HubToken token, IpcSerializer serializer, string? agentLink = null)
+    public HubClient(HttpClient http, Uri baseUrl, HubToken token, IpcSerializer serializer, AgentIdentity? agent = null)
     {
         _http = http;
         _baseUrl = baseUrl;
         _token = token;
         _json = serializer.Options;
-        _agentLink = SessionLinks.IsAllowed(agentLink) ? agentLink : null;
+        _agent = agent ?? AgentIdentity.None;
     }
 
     /// <summary>
@@ -232,9 +231,9 @@ public sealed class HubClient
         var request = new HttpRequestMessage(method, new Uri(_baseUrl, path)) { Content = content };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token.Read());
         request.Headers.Add("X-Attention-Machine", Environment.MachineName);
-        if (_agentLink is not null)
+        foreach (var (name, value) in _agent.Headers())
         {
-            request.Headers.Add("X-Attention-Agent-Link", _agentLink);
+            request.Headers.Add(name, value);
         }
         return request;
     }

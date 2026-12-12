@@ -168,13 +168,57 @@ public sealed class HubClientTests : IDisposable
     [Fact]
     public void IdentityHeaders_CarryTheMachine_AndOnlyAnAllowedSessionLink()
     {
-        var withLink = HubIdentity.Headers("t", "WORK-PC", "claude://code/continue?session=local_abc");
-        var withoutLink = HubIdentity.Headers("t", "WORK-PC", "https://evil.test");
+        var withLink = HubIdentity.Headers("t", "WORK-PC", AgentIdentity.Create("claude://code/continue?session=local_abc", "claude-code/s1"));
+        var withoutLink = HubIdentity.Headers("t", "WORK-PC", AgentIdentity.Create("https://evil.test", null));
 
         Assert.Equal("Bearer t", withLink["Authorization"]!.GetValue<string>());
         Assert.Equal("WORK-PC", withLink["X-Attention-Machine"]!.GetValue<string>());
         Assert.Equal("claude://code/continue?session=local_abc", withLink["X-Attention-Agent-Link"]!.GetValue<string>());
+        Assert.Null(withLink["X-Attention-Agent-Id"]);
         Assert.Null(withoutLink["X-Attention-Agent-Link"]);
+        Assert.Null(withoutLink["X-Attention-Agent-Id"]);
+    }
+
+    [Fact]
+    public void IdentityHeaders_WithoutADesktopSession_CarryTheClaudeCodeSessionId()
+    {
+        var headers = HubIdentity.Headers("t", "WORK-PC", AgentIdentity.Create(null, "claude-code/e25903c5-c24e-48ae-845a-a4779505d554"));
+
+        Assert.Equal("claude-code/e25903c5-c24e-48ae-845a-a4779505d554", headers["X-Attention-Agent-Id"]!.GetValue<string>());
+        Assert.Null(headers["X-Attention-Agent-Link"]);
+    }
+
+    [Theory]
+    [InlineData("claude-code/e25903c5-c24e-48ae-845a-a4779505d554", true)]
+    [InlineData("tima", true)]
+    [InlineData("claude-code/a/b", false)]
+    [InlineData("claude-code/", false)]
+    [InlineData("claude code/x", false)]
+    [InlineData("claude-code/x\nX-Evil: 1", false)]
+    [InlineData("claude-code/x\n", false)]
+    [InlineData("", false)]
+    public void AgentId_KeepsOnlyWhatTheHubAccepts(string id, bool kept)
+    {
+        Assert.Equal(kept ? id : null, AgentIdentity.Create(null, id).Id);
+    }
+
+    [Fact]
+    public void AgentId_Over64Characters_IsDropped()
+    {
+        Assert.Null(AgentIdentity.Create(null, "claude-code/" + new string('a', 65)).Id);
+    }
+
+    [Fact]
+    public async Task Requests_CarryTheAgentId()
+    {
+        var client = new HubClient(new HttpClient(_hub), new Uri("https://hub.test/"), new HubToken(_tokenPath), new IpcSerializer(), AgentIdentity.Create(null, "claude-code/s1"));
+        _hub.Reply = _ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("[]") };
+
+        await client.InboxAsync(0, peek: true, agentOnly: true, CancellationToken.None);
+
+        var sent = Assert.Single(_hub.Requests);
+        Assert.Equal("claude-code/s1", sent.AgentId);
+        Assert.Null(sent.AgentLink);
     }
 
     internal static string Item(string id, string status, string? choice = null, string? channel = null) =>
