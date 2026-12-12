@@ -22,7 +22,7 @@ if (args.Length > 0 && CommandLine.Verbs.Contains(args[0], StringComparer.Ordina
             hubConfig.AgentToken,
             serializer,
             // Same identity as the session's own MCP calls, so wait-mail reads this session's mail.
-            SessionLinks.FromEnvironment())
+            AttentionMcp.Core.Hub.AgentIdentity.FromEnvironment())
         : null;
     return await new CommandLine(client, serializer, hub).RunAsync(args, cts.Token);
 }

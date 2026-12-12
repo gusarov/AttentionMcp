@@ -19,7 +19,7 @@ public sealed class AgentMailTests : IDisposable
     public AgentMailTests()
     {
         File.WriteAllText(_tokenPath, "tok");
-        _client = new HubClient(new HttpClient(_hub), new Uri("https://hub.test/"), new HubToken(_tokenPath), new IpcSerializer(), Link);
+        _client = new HubClient(new HttpClient(_hub), new Uri("https://hub.test/"), new HubToken(_tokenPath), new IpcSerializer(), AgentIdentity.Create(Link, null));
     }
 
     public void Dispose() => File.Delete(_tokenPath);

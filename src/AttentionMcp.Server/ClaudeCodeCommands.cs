@@ -310,7 +310,7 @@ public sealed class ClaudeCodeCommands
             return 1;
         }
 
-        stdout.WriteLine(HubIdentity.Headers(token, Environment.MachineName, SessionLinks.FromEnvironment()).ToJsonString());
+        stdout.WriteLine(HubIdentity.Headers(token, Environment.MachineName, AgentIdentity.FromEnvironment()).ToJsonString());
         return 0;
     }
 
