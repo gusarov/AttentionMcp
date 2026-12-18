@@ -27,6 +27,42 @@ if (args.Length > 0 && CommandLine.Verbs.Contains(args[0], StringComparer.Ordina
     return await new CommandLine(client, serializer, hub).RunAsync(args, cts.Token);
 }
 
+if (args.Length > 0 && string.Equals(args[0], AttentionMcp.Core.CopilotSettings.BridgeVerb, StringComparison.OrdinalIgnoreCase))
+{
+    // hub-bridge --agent <app/account>: a stdio MCP server forwarding every tool to the hub, for Copilot apps.
+    var agentAt = Array.FindIndex(args, a => string.Equals(a, "--agent", StringComparison.OrdinalIgnoreCase));
+    var agent = AttentionMcp.Core.Hub.AgentIdentity.Create(null, agentAt >= 0 && agentAt + 1 < args.Length ? args[agentAt + 1] : null);
+    if (agent.Id is null)
+    {
+        Console.Error.WriteLine("hub-bridge needs --agent <app/account>, e.g. --agent copilot-vscode/gusarov (letters, digits and dashes).");
+        return 1;
+    }
+
+    var bridgeConfig = AttentionMcp.Core.Hub.HubConfig.Load();
+    if (bridgeConfig is null || !File.Exists(bridgeConfig.AgentToken.Path))
+    {
+        Console.Error.WriteLine("hub-bridge needs hub mode on this PC: run AttentionMcp.Server hub-token and install-claude-code --hub first.");
+        return 1;
+    }
+
+    var bridgeBuilder = Host.CreateApplicationBuilder(args);
+    bridgeBuilder.Logging.AddConsole(o => o.LogToStandardErrorThreshold = LogLevel.Trace);
+    bridgeBuilder.Logging.SetMinimumLevel(LogLevel.Warning);
+    bridgeBuilder.Services.AddSingleton(sp => new HubBridge(bridgeConfig, agent, sp.GetRequiredService<ILoggerFactory>()));
+    bridgeBuilder.Services
+        .AddMcpServer(o =>
+        {
+            o.ServerInfo = new() { Name = "attention", Version = "1.0.0" };
+            o.ServerInstructions = HubBridge.Instructions;
+        })
+        .WithStdioServerTransport()
+        .WithListToolsHandler((context, ct) => context.Services!.GetRequiredService<HubBridge>().ListToolsAsync(context.Params, ct))
+        .WithCallToolHandler((context, ct) => context.Services!.GetRequiredService<HubBridge>().CallToolAsync(context.Params, ct));
+
+    await bridgeBuilder.Build().RunAsync();
+    return 0;
+}
+
 var builder = Host.CreateApplicationBuilder(args);
 builder.Logging.AddConsole(o => o.LogToStandardErrorThreshold = LogLevel.Trace);
 builder.Logging.SetMinimumLevel(LogLevel.Warning);

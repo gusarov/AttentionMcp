@@ -13,7 +13,7 @@ public sealed class CommandLine
 {
     public const string WaitMailVerb = "wait-mail";
 
-    public static readonly string[] Verbs = ["notify", "ask", "cancel", "list", "ping", "stop-host", "claude-hook", ClaudeCodeCommands.HubHeadersVerb, "hub-token", WaitMailVerb, "install-claude-code", "uninstall-claude-code", "help", "--help", "-h"];
+    public static readonly string[] Verbs = ["notify", "ask", "cancel", "list", "ping", "stop-host", "claude-hook", ClaudeCodeCommands.HubHeadersVerb, "hub-token", WaitMailVerb, "install-claude-code", "uninstall-claude-code", "install-copilot", "uninstall-copilot", "help", "--help", "-h"];
 
     private readonly AttentionClient _client;
     private readonly IpcSerializer _serializer;
@@ -194,6 +194,12 @@ public sealed class CommandLine
                 case "uninstall-claude-code":
                     return await new ClaudeCodeCommands(_client).UninstallAsync(options, cancellationToken);
 
+                case "install-copilot":
+                    return new CopilotCommands().Install(options);
+
+                case "uninstall-copilot":
+                    return new CopilotCommands().Uninstall(options);
+
                 case "stop-host":
                     try
                     {
@@ -366,6 +372,14 @@ public sealed class CommandLine
                                    --hook: the Stop hook install-claude-code --wake adds (mail to stderr, exit code 2 wakes Claude)
         AttentionMcp.Server hub-headers   headersHelper for the hub: prints the token, this PC and the agent identity
         AttentionMcp.Server uninstall-claude-code [--no-mcp] [--settings PATH]
+        AttentionMcp.Server install-copilot [--account NAME] [--apps cli,vscode,vs] [--dry-run]
+                                   hub mode: registers hub-bridge as the attention MCP server in Copilot CLI, VS Code and
+                                   Visual Studio, each its own agent: copilot-cli/<account>, copilot-vscode/<account>,
+                                   copilot-vs/<account> (account: --account, else Copilot CLI's login)
+        AttentionMcp.Server uninstall-copilot [--apps cli,vscode,vs]
+        AttentionMcp.Server hub-bridge --agent APP/ACCOUNT
+                                   stdio MCP server forwarding every hub tool, with this PC's hub token (for MCP clients
+                                   without a headers helper)
         AttentionMcp.Server claude-hook   Claude Code hook handler (reads the hook JSON on stdin)
         """);
 }
