@@ -8,6 +8,7 @@
     <RootNamespace>AttentionMcp.Host</RootNamespace>
     <AssemblyTitle>Attention MCP</AssemblyTitle>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ApplicationIcon>..\..\assets\attention.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
     <Using Remove="System.Windows.Forms" />
