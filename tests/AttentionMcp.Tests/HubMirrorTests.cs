@@ -161,6 +161,20 @@ public sealed class HubMirrorTests : IDisposable
     }
 
     [Fact]
+    public void UnreadMailReminder_WithANameInItsTitle_TakesTheSessionFromItsBody()
+    {
+        HubItem Reminder(string title, string body) => Ask("r") with { Kind = HubItemKind.Notify, Source = "agent mail", Title = $"Unread message for {title}", Message = body };
+
+        var named = _mirror.ToRequest(Reminder("Quotaly DevOps", "To work-pc/local_abc, from tima, unread for 30 min:\n\nhello"));
+        var alias = _mirror.ToRequest(Reminder("quotaly-devops", "To quotaly-devops, from tima, unread for 30 min:\n\nhello"));
+        var forged = _mirror.ToRequest(Reminder("Quotaly DevOps", "To work-pc/local_abc&x=1, from tima, unread for 30 min:"));
+
+        Assert.Equal("claude://code/continue?session=local_abc", named.Origin!.SessionLink);
+        Assert.Null(alias.Origin);
+        Assert.Null(forged.Origin?.SessionLink);
+    }
+
+    [Fact]
     public void FromAnotherPc_OnlyClaudeItemsGetTheClaudeAiLink()
     {
         var claudeCli = _mirror.ToRequest(Ask("a1") with { Client = new HubClientInfo { Machine = "LAPTOP", Name = "claude-code" } });

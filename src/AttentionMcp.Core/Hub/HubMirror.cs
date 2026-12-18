@@ -116,18 +116,25 @@ public sealed class HubMirror : IDisposable
     }
 
     /// <summary>
-    /// The hub's reminder for unread agent mail (source "agent mail", title "Unread message for &lt;key&gt;") opens the session
-    /// the mail is for: its claude:// link when that session runs on this PC, claude.ai's session list when it runs elsewhere.
+    /// The hub's reminder for unread agent mail (source "agent mail") opens the session the mail is for: its claude:// link
+    /// when that session runs on this PC, claude.ai's session list when it runs elsewhere. The address is read from the body
+    /// ("To &lt;address&gt;, from …"); the title may show the session's readable name instead. Older hubs put the address in
+    /// the title ("Unread message for &lt;key&gt;").
     /// </summary>
     private AttentionOrigin? MailTargetOrigin(HubItem item)
     {
-        const string prefix = "Unread message for ";
-        if (item.Source != "agent mail" || !item.Title.StartsWith(prefix, StringComparison.Ordinal))
+        const string titlePrefix = "Unread message for ";
+        const string bodyPrefix = "To ";
+        if (item.Source != "agent mail" || !item.Title.StartsWith(titlePrefix, StringComparison.Ordinal))
         {
             return null;
         }
 
-        var target = item.Title[prefix.Length..].Trim();
+        var body = item.Message ?? "";
+        var comma = body.IndexOf(',', StringComparison.Ordinal);
+        var target = body.StartsWith(bodyPrefix, StringComparison.Ordinal) && comma > bodyPrefix.Length
+            ? body[bodyPrefix.Length..comma].Trim()
+            : item.Title[titlePrefix.Length..].Trim();
         var slash = target.IndexOf('/', StringComparison.Ordinal);
         if (slash <= 0 || !target[(slash + 1)..].StartsWith("local_", StringComparison.Ordinal))
         {
