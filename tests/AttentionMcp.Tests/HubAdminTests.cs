@@ -181,6 +181,31 @@ public sealed class HubAdminTests : IDisposable
         Assert.Empty(HubAdminView.Warnings(new HubAdminOverview(), Now));
     }
 
+    [Fact]
+    public void UnreadMail_IsCountedForItsAgent_OrShownAsHavingNoReceiver()
+    {
+        var tima = new HubAdminAgent { Key = "x/tima", Alias = "tima" };
+        var idle = new HubAdminAgent { Key = "x/idle" };
+        var overview = new HubAdminOverview
+        {
+            Agents = [tima, idle],
+            Unread =
+            [
+                new HubUnread("x/tima", null, 1, Now.AddMinutes(-5)),
+                new HubUnread("Tima", null, 2, Now.AddMinutes(-50)),
+                new HubUnread("x/gone-session", null, 5, Now.AddHours(-20)),
+                new HubUnread("quotaly-devops", null, 2, Now.AddDays(-6)),
+            ],
+        };
+
+        // Mail to the agent's key and to its alias is the same inbox.
+        Assert.Equal(new HubUnread("x/tima", "tima", 3, Now.AddMinutes(-50)), HubAdminView.UnreadFor(overview, tima));
+        Assert.Null(HubAdminView.UnreadFor(overview, idle));
+
+        // A name nobody holds and an agent the hub no longer lists: oldest first.
+        Assert.Equal(["quotaly-devops", "x/gone-session"], HubAdminView.UnreadWithoutReceiver(overview).Select(u => u.Key));
+    }
+
     [Theory]
     [InlineData(-20, "just now")]
     [InlineData(-300, "5 min ago")]
