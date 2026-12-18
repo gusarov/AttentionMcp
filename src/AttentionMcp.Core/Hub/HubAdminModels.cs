@@ -26,13 +26,16 @@ public sealed record HubAdminOverview
 /// <summary>Messages from one agent to one address within the overview's window.</summary>
 public sealed record HubTraffic(string From, string To, int Count, int Unread);
 
-public sealed record HubUnread(string Key, string? Alias, int Count, DateTimeOffset? OldestAt);
+public sealed record HubUnread(string Key, string? Alias, int Count, DateTimeOffset? OldestAt, string? Title = null);
 
 public sealed record HubAdminAgent
 {
     public string Key { get; init; } = "";
 
     public string? Alias { get; init; }
+
+    /// <summary>The readable name the agent sent (a session's title, a folder name, "Copilot CLI (account)"); not unique.</summary>
+    public string? Title { get; init; }
 
     public string? Machine { get; init; }
 
@@ -150,6 +153,9 @@ public sealed record HubAdminMessage
     public string From { get; init; } = "";
 
     public string? FromName { get; init; }
+
+    /// <summary>The sender's readable name, when it sent one.</summary>
+    public string? FromTitle { get; init; }
 
     public string To { get; init; } = "";
 

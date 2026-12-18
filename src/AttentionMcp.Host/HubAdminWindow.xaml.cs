@@ -167,6 +167,7 @@ public partial class HubAdminWindow : Window
                 a.Key,
                 a.Alias ?? "",
                 a.Client ?? "",
+                a.Title ?? "",
                 HubAdminView.Ago(a.LastSeen, now),
                 a.WaitingNow switch { true => "yes", false => "no", null => "—" },
                 unread?.Count ?? 0,
@@ -175,7 +176,7 @@ public partial class HubAdminWindow : Window
 
         // Mail nobody is there to read goes on top: otherwise the header counts unread mail that no row shows.
         agents.InsertRange(0, HubAdminView.UnreadWithoutReceiver(o).Select(u =>
-            new AgentRow(u.Key, "", "(no receiver)", "—", "—", u.Count, HubAdminView.Ago(u.OldestAt, now), HasAgent: false)));
+            new AgentRow(u.Key, "", "(no receiver)", u.Title ?? "", "—", "—", u.Count, HubAdminView.Ago(u.OldestAt, now), HasAgent: false)));
         AgentList.ItemsSource = agents;
         AgentList.SelectedItem = agents.FirstOrDefault(a => a.Key == selected);
 
@@ -357,7 +358,7 @@ public partial class HubAdminWindow : Window
         var rows = _messages.Select(m => new MessageRow(
             m,
             m.CreatedAt.ToLocalTime().ToString("MMM d HH:mm", CultureInfo.InvariantCulture),
-            m.FromName is { Length: > 0 } name ? $"{name} ({m.From})" : m.From,
+            (m.FromName ?? m.FromTitle) is { Length: > 0 } name ? $"{name} ({m.From})" : m.From,
             m.To,
             m.ReadAt is null ? (m.OwnerNotifiedAt is null ? "unread" : "unread, you were reminded") : $"{HubAdminView.Ago(m.ReadAt, now)} by {m.ReadBy ?? "?"}",
             m.Text.ReplaceLineEndings(" ") is var line && line.Length > 120 ? line[..120] + "…" : m.Text.ReplaceLineEndings(" "))).ToList();
@@ -445,7 +446,7 @@ public partial class HubAdminWindow : Window
 
     private sealed record LimitRow(HubLimitRow Row, string Held);
 
-    private sealed record AgentRow(string Key, string Alias, string Client, string LastSeen, string Waiting, int Unread, string OldestUnread, bool HasAgent = true);
+    private sealed record AgentRow(string Key, string Alias, string Client, string Title, string LastSeen, string Waiting, int Unread, string OldestUnread, bool HasAgent = true);
 
     private sealed record MessageRow(HubAdminMessage Message, string Time, string From, string To, string Read, string Preview);
 }

@@ -155,6 +155,9 @@ public sealed record HubMessage
     /// <summary>The sender's alias, if it claimed one.</summary>
     public string? FromName { get; init; }
 
+    /// <summary>The sender's readable name (a session's title, say), when it sent one. Not unique, so never an address.</summary>
+    public string? FromTitle { get; init; }
+
     public string To { get; init; } = "";
 
     public string Text { get; init; } = "";
