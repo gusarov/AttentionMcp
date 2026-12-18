@@ -231,7 +231,7 @@ public sealed class ClaudeCodeCommands
     }
 
     /// <summary>skills/attention/SKILL.md, the guidance shared with other clients, built into the server.</summary>
-    private static string EmbeddedSkill()
+    internal static string EmbeddedSkill()
     {
         using var stream = typeof(ClaudeCodeCommands).Assembly.GetManifestResourceStream("attention-skill.md")
             ?? throw new InvalidOperationException("The attention-skill.md resource is missing from the build.");
@@ -381,7 +381,7 @@ public sealed class ClaudeCodeCommands
     private static IpcReply Require(IpcReply reply) =>
         reply.Ok ? reply : throw new InvalidOperationException(reply.Error);
 
-    private static string ServerExePath() =>
+    internal static string ServerExePath() =>
         Environment.ProcessPath ?? throw new InvalidOperationException("Cannot determine the server executable path.");
 
     /// <summary>User settings: %CLAUDE_CONFIG_DIR%\settings.json, else ~\.claude\settings.json.</summary>
@@ -420,7 +420,7 @@ public sealed class ClaudeCodeCommands
     private static void Save(string path, JsonObject settings) =>
         Save(path, settings.ToJsonString(SettingsJson) + Environment.NewLine);
 
-    private static void Save(string path, string content)
+    internal static void Save(string path, string content)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         if (File.Exists(path))

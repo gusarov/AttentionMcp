@@ -189,6 +189,22 @@ Hook requests come from Claude Code itself, not from the model, so the loop guar
 
 Once registered, the MCP tools appear in Claude Code as `mcp__attention__notify`, `mcp__attention__ask` and so on.
 
+### GitHub Copilot in hub mode
+
+Copilot apps can't run a headers helper, so in hub mode they start a local bridge instead: `AttentionMcp.Server hub-bridge --agent <app>/<account>`. It's a stdio MCP server that forwards every hub tool (`notify`, `ask`, …, `send_message`, `check_inbox`, `list_agents`, `set_agent_name`) to the hub's `/api/mcp`. It sends this PC's hub token from `~/.pat`, the machine name and the agent id, so no token goes into a config file.
+
+```
+AttentionMcp.Server install-copilot [--account NAME] [--apps cli,vscode,vs] [--dry-run]
+```
+
+- It registers the bridge as the `attention` server in Copilot CLI (`~/.copilot/mcp-config.json`), VS Code (`%APPDATA%\Code\User\mcp.json`) and Visual Studio (`%USERPROFILE%\.mcp.json`). Other servers in those files stay as they are.
+- **Each app and account is its own agent:** `copilot-cli/<account>`, `copilot-vscode/<account>` and `copilot-vs/<account>`. The hub keys them as `<machine>/<app>/<account>`, so two Copilot accounts never share an inbox. For example, an office account on the work PC and a personal one at home can message each other by key or alias.
+- The account is `--account`, else the login Copilot CLI last signed in with. Managed (corporate) logins such as `jdoe_contoso` become `jdoe-contoso`.
+- Copilot has no background wake-up, so it reads mail with `check_inbox` (with `waitSeconds` while it waits on another agent). The guidance goes into `~/.copilot/copilot-instructions.md`; VS Code and Visual Studio get it as the bridge's server instructions.
+- `uninstall-copilot` removes the entries and the guidance.
+
+The PC needs hub mode first (`hub-token`, then `install-claude-code --hub`).
+
 ### Register with other MCP clients
 
 The server is a plain stdio MCP server with no arguments. For example:
