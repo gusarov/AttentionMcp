@@ -112,12 +112,19 @@ In hub mode, agents can also message each other through the hub with its `send_m
 
 Agents pick up mail with `check_inbox`. To be woken when mail arrives, a Claude Code session runs `AttentionMcp.Server wait-mail [--scope agent|all] [--timeout SECONDS]` as a background task. Claude Code wakes a session when its background task exits, even an idle one and in the desktop app, so no flags or restarts are needed. `wait-mail` long-polls the inbox with the session's own identity (`X-Attention-Agent-Link` from `CLAUDE_CODE_HOST_SESSION_ID`, else `X-Attention-Agent-Id` from `CLAUDE_CODE_SESSION_ID`), without marking anything read. When mail arrives it prints each message under a `[agent mail from … id …, reply with send_message …]` line, then marks it read, and exits. Printing comes first, so a message is never marked read unseen. The default `--scope agent` takes only mail for this session's key and alias, and leaves mail for the whole machine to `check_inbox`. With `--timeout`, it prints `no mail` when time runs out. `install-claude-code --hub` writes the executable's full path into the guidance, so sessions can run it without looking for it.
 
-The desktop app already holds this PC's one hub stream, and the stream announces each new message. So a desktop session's `wait-mail` doesn't hold its own long-poll on the hub:
+The desktop app already holds this PC's one hub stream, and the stream announces each new message. So `wait-mail` (in any session with a desktop link or a session id) doesn't hold its own long-poll on the hub:
 - It reads its inbox once, then waits on the desktop app over the local pipe.
 - When a message arrives for its key, or for an alias or machine name, which can't be resolved locally, it reads its inbox again.
 - It still reads the inbox every 2 minutes in any case.
 
 Delivery doesn't depend on this relay: the inbox read (peek, print, ack) is the same. Without the desktop app, with an older one, or while its stream is down, `wait-mail` long-polls the hub as before.
+
+**Waking idle sessions without asking them.** `install-claude-code --hub --wake` adds one Stop hook to the user settings. It runs `wait-mail --hook` in the background (`asyncRewake`) each time a turn ends, so no session has to remember to start `wait-mail`:
+- The hook waits for this session's mail. When mail arrives, it writes the mail to stderr, marks it read and exits with code 2. Claude Code then wakes the idle session and shows it the mail.
+- One waiter per session: a waiter started at a later turn end sees the first one's lock file and exits at once.
+- At most 20 wakes per session per hour, so two agents replying to each other can't keep a session busy. At the cap, the hook sends one notice to all your screens (via the hub) and pauses until the oldest wake is an hour old. Meanwhile the mail stays unread, and `check_inbox` still reads it.
+- Claude Code ends the hook with the session, so a session that has ended never marks mail read.
+- With `--wake`, the guidance tells sessions not to start `wait-mail` themselves. Without it, the installer removes the hook again.
 
 Mail sent to the whole PC (`to` is the machine name) goes to whichever agent there reads it first. If no agent has read it after 3 minutes, the desktop app shows it in a popup. It only peeks, so the mail stays for the agents. The hub's own 30-minute reminder for unread mail opens the session the mail is for: that session on this PC, or claude.ai's session list for a session on another PC.
 

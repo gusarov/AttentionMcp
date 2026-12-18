@@ -32,8 +32,9 @@ public sealed class AgentMailWaiter
 
     /// <param name="agentOnly">Only mail for this agent's key and alias; mail for the whole machine stays for check_inbox.</param>
     /// <param name="timeout">How long to wait in all; null waits until mail arrives.</param>
+    /// <param name="quietTimeout">Print nothing on timeout (the Stop hook, whose output only matters when mail arrives).</param>
     /// <returns>How many messages were delivered; 0 when the wait timed out (and "no mail" was printed).</returns>
-    public async Task<int> WaitAsync(TextWriter output, bool agentOnly, TimeSpan? timeout, CancellationToken cancellationToken)
+    public async Task<int> WaitAsync(TextWriter output, bool agentOnly, TimeSpan? timeout, CancellationToken cancellationToken, bool quietTimeout = false)
     {
         var deadline = timeout is { } t ? _time.GetUtcNow() + t : (DateTimeOffset?)null;
         var failures = 0;
@@ -43,6 +44,11 @@ public sealed class AgentMailWaiter
             var remaining = deadline is { } d ? d - _time.GetUtcNow() : MaxPoll;
             if (remaining <= TimeSpan.Zero)
             {
+                if (quietTimeout)
+                {
+                    return 0;
+                }
+
                 await output.WriteLineAsync("no mail").ConfigureAwait(false);
                 await output.FlushAsync(cancellationToken).ConfigureAwait(false);
                 return 0;
