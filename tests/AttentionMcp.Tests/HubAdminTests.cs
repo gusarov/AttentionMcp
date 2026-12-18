@@ -30,7 +30,8 @@ public sealed class HubAdminTests : IDisposable
               "unread": [{"key":"x/claude-code","alias":"quotaly-devops","count":2,"oldestAt":"2026-12-18T11:00:00Z"}],
               "agents": [{"key":"x/tima","alias":"tima","machine":"x","client":"tima","lastSeen":"2026-12-18T11:59:00Z","waitingNow":true}],
               "streams": [{"label":"notifier-x","machine":"X","connectedAt":"2026-12-18T09:00:00Z","presence":null}],
-              "limits": {"settings":{"enabled":true,"notifyPerMinute":5,"mailPerMinute":10},"usage":[{"key":"x/tima","notifyLastMinute":4,"mailLastMinute":10}]},
+              "tokens": [{"label":"admin-x","lastUsedAt":null,"admin":true}],
+              "limits": {"settings":{"enabled":true,"notifyPerMinute":5,"mailPerMinute":10,"mailPerHour":100},"usage":[{"key":"agent-x · link","scope":"guard","notifyLastMinute":4},{"key":"x/tima","scope":"mail","mailLastMinute":10,"mailLastHour":12}]},
               "items": {"pending":3,"closed":40,"byKind":{"ask":5,"notify":38}},
               "server": {"version":"Release-700","startedAt":"2026-12-17T13:13:00Z","mongoOk":true}
             }
@@ -45,7 +46,9 @@ public sealed class HubAdminTests : IDisposable
         Assert.True(Assert.Single(overview.Agents).WaitingNow);
         Assert.Null(Assert.Single(overview.Streams).Presence);
         Assert.Equal(38, overview.Items.ByKind["notify"]);
-        Assert.Empty(overview.Tokens);
+        Assert.True(Assert.Single(overview.Tokens).Admin);
+        Assert.Equal(5, overview.Limits.Settings.NotifyPerMinute);
+        Assert.Equal(["guard", "mail"], overview.Limits.Usage.Select(u => u.Scope));
         Assert.Empty(overview.Loops);
     }
 
@@ -65,12 +68,14 @@ public sealed class HubAdminTests : IDisposable
     {
         _hub.Reply = r => r.Method == "POST" && r.Url.EndsWith("/messages", StringComparison.Ordinal)
             ? Json("""{"id":"m1","from":"owner","to":"tima","text":"hello","createdAt":"2026-12-18T12:00:00Z"}""")
-            : new HttpResponseMessage(HttpStatusCode.NoContent);
+            : r.Url.EndsWith("/unread", StringComparison.Ordinal)
+                ? new HttpResponseMessage(HttpStatusCode.Conflict) { Content = new StringContent("{}") } // already unread: as good as done
+                : Json("{}");
 
         var sent = await _client.SendAsync("tima", "hello", "m0", CancellationToken.None);
         await _client.MarkAsync("m1", read: true, CancellationToken.None);
         await _client.MarkAsync("m1", read: false, CancellationToken.None);
-        await _client.ReleaseAsync("x/claude-code/abc", CancellationToken.None);
+        await _client.ReleaseAsync("agent-x · claude://code", CancellationToken.None);
         await _client.RemoveAliasAsync("x/tima", CancellationToken.None);
 
         Assert.Equal("owner", sent.From);
@@ -80,10 +85,11 @@ public sealed class HubAdminTests : IDisposable
                 "POST https://hub.test/api/attention/admin/messages",
                 "POST https://hub.test/api/attention/admin/messages/m1/read",
                 "POST https://hub.test/api/attention/admin/messages/m1/unread",
-                "POST https://hub.test/api/attention/admin/agents/x%2Fclaude-code%2Fabc/release",
-                "DELETE https://hub.test/api/attention/admin/agents/x%2Ftima/alias",
+                "POST https://hub.test/api/attention/admin/agents/release",
+                "DELETE https://hub.test/api/attention/admin/agents/alias?key=x%2Ftima",
             ],
             _hub.Requests.Select(q => $"{q.Method} {q.Url}"));
+        Assert.Equal("agent-x · claude://code", System.Text.Json.Nodes.JsonNode.Parse(_hub.Requests[3].Body!)!["key"]!.GetValue<string>());
     }
 
     [Theory]
@@ -112,21 +118,30 @@ public sealed class HubAdminTests : IDisposable
                 new HubLimitUsage { Key = "x/quiet", NotifyLastMinute = 1 },
                 new HubLimitUsage { Key = "x/busy", NotifyLastMinute = 5, PendingAsks = 1, AttractLast10Min = 3 },
                 new HubLimitUsage { Key = "x/held", HeldUntil = Now.AddMinutes(5) },
+                new HubLimitUsage { Key = "x/mailer", Scope = "mail", MailLastMinute = 9, MailLastHour = 40, NotifyLastMinute = 99 },
             ],
         };
 
         var rows = HubAdminView.LimitRows(limits);
 
-        Assert.Equal(["x/held", "x/busy", "x/quiet"], rows.Select(r => r.Key));
+        Assert.Equal(["x/held", "x/busy", "x/mailer", "x/quiet"], rows.Select(r => r.Key));
         var busy = rows[1];
         Assert.True(busy.NotifyMinute.Full);
         Assert.Equal("5 / 5", busy.NotifyMinute.Text);
         Assert.Equal(0.5, busy.PendingAsks.Fraction);
+        Assert.Equal("", busy.MailMinute.Text);
 
         // The hub reported no attract limit: the count shows, but it is never "full".
         Assert.Equal("3", busy.Attract.Text);
         Assert.False(busy.Attract.Full);
         Assert.Equal(0, busy.Attract.Fraction);
+
+        // A mail row has only mail limits; no hourly limit was reported, so that one shows the count alone.
+        var mailer = rows[2];
+        Assert.Equal("9 / 10", mailer.MailMinute.Text);
+        Assert.Equal("40", mailer.MailHour.Text);
+        Assert.Equal("", mailer.NotifyMinute.Text);
+        Assert.Equal(0.9, mailer.Fullest);
     }
 
     [Fact]

@@ -59,7 +59,7 @@ public sealed record HubStream
 public sealed record HubStreamPresence(string? State, DateTimeOffset? At);
 
 /// <summary>A token by its label only; the hub never sends hashes.</summary>
-public sealed record HubTokenUse(string Label, DateTimeOffset? LastUsedAt);
+public sealed record HubTokenUse(string Label, DateTimeOffset? LastUsedAt, bool Admin = false);
 
 public sealed record HubLimits
 {
@@ -68,9 +68,10 @@ public sealed record HubLimits
     public IReadOnlyList<HubLimitUsage> Usage { get; init; } = [];
 }
 
-/// <summary>The hub's loop guard limits; 0 means the hub didn't report that limit.</summary>
+/// <summary>The hub's limits; 0 means the hub didn't report that limit. Notifications and questions are limited per session, mail per agent.</summary>
 public sealed record HubLimitSettings
 {
+    /// <summary>Whether the loop guard enforces the notification and question limits.</summary>
     public bool Enabled { get; init; } = true;
 
     public int NotifyPerMinute { get; init; }
@@ -84,12 +85,23 @@ public sealed record HubLimitSettings
     public int AttractPerTenMinutes { get; init; }
 
     public int MailPerMinute { get; init; }
+
+    public int MailPerHour { get; init; }
 }
 
-/// <summary>How much of each limit one agent has used.</summary>
+/// <summary>
+/// How much of its limits one sender has used. The hub counts two things apart: scope "guard" rows are notifications
+/// and questions, keyed by the loop guard's own key (token label and session link); scope "mail" rows are agent mail,
+/// keyed by the agent key.
+/// </summary>
 public sealed record HubLimitUsage
 {
+    public const string GuardScope = "guard";
+    public const string MailScope = "mail";
+
     public string Key { get; init; } = "";
+
+    public string Scope { get; init; } = GuardScope;
 
     public int NotifyLastMinute { get; init; }
 
@@ -103,7 +115,9 @@ public sealed record HubLimitUsage
 
     public int MailLastMinute { get; init; }
 
-    /// <summary>Set while the loop guard holds this agent's calls.</summary>
+    public int MailLastHour { get; init; }
+
+    /// <summary>Set while the loop guard holds this sender's calls.</summary>
     public DateTimeOffset? HeldUntil { get; init; }
 }
 

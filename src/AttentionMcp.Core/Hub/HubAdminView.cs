@@ -2,29 +2,34 @@ using System.Globalization;
 
 namespace AttentionMcp.Core.Hub;
 
-/// <summary>One limit for one agent: how much is used, and how full that is.</summary>
-public sealed record HubLimitCell(int Used, int Limit)
+/// <summary>One limit for one sender: how much is used, and how full that is.</summary>
+/// <param name="Applies">False for a limit that doesn't apply to this row (mail limits on a notification row, say).</param>
+public sealed record HubLimitCell(int Used, int Limit, bool Applies = true)
 {
+    public static HubLimitCell None { get; } = new(0, 0, Applies: false);
+
     /// <summary>0 to 1; 0 when the hub reported no limit.</summary>
     public double Fraction => Limit <= 0 ? 0 : Math.Min(1, (double)Used / Limit);
 
     public bool Full => Limit > 0 && Used >= Limit;
 
-    public string Text => Limit <= 0 ? Used.ToString(CultureInfo.InvariantCulture) : $"{Used} / {Limit}";
+    public string Text => !Applies ? "" : Limit <= 0 ? Used.ToString(CultureInfo.InvariantCulture) : $"{Used} / {Limit}";
 }
 
 public sealed record HubLimitRow(
     string Key,
+    string Scope,
     HubLimitCell NotifyMinute,
     HubLimitCell NotifyHour,
     HubLimitCell PendingAsks,
     HubLimitCell Asks,
     HubLimitCell Attract,
-    HubLimitCell Mail,
+    HubLimitCell MailMinute,
+    HubLimitCell MailHour,
     DateTimeOffset? HeldUntil)
 {
-    /// <summary>The fullest of this agent's limits, for sorting.</summary>
-    public double Fullest => new[] { NotifyMinute, NotifyHour, PendingAsks, Asks, Attract, Mail }.Max(c => c.Fraction);
+    /// <summary>The fullest of this row's limits, for sorting.</summary>
+    public double Fullest => new[] { NotifyMinute, NotifyHour, PendingAsks, Asks, Attract, MailMinute, MailHour }.Max(c => c.Fraction);
 }
 
 /// <summary>What the admin window derives from an overview: limit fill, warnings and readable times.</summary>
@@ -36,20 +41,25 @@ public static class HubAdminView
     /// <summary>Unread mail older than this is called out.</summary>
     public static readonly TimeSpan StaleUnread = TimeSpan.FromMinutes(30);
 
-    /// <summary>One row per agent, fullest first.</summary>
+    /// <summary>One row per sender and scope; held first, then fullest first.</summary>
     public static IReadOnlyList<HubLimitRow> LimitRows(HubLimits limits)
     {
         var s = limits.Settings;
+        var none = HubLimitCell.None;
         return limits.Usage
-            .Select(u => new HubLimitRow(
-                u.Key,
-                new(u.NotifyLastMinute, s.NotifyPerMinute),
-                new(u.NotifyLastHour, s.NotifyPerHour),
-                new(u.PendingAsks, s.MaxPendingAsks),
-                new(u.AsksLast10Min, s.AsksPerTenMinutes),
-                new(u.AttractLast10Min, s.AttractPerTenMinutes),
-                new(u.MailLastMinute, s.MailPerMinute),
-                u.HeldUntil))
+            .Select(u => string.Equals(u.Scope, HubLimitUsage.MailScope, StringComparison.OrdinalIgnoreCase)
+                ? new HubLimitRow(u.Key, "mail", none, none, none, none, none, new(u.MailLastMinute, s.MailPerMinute), new(u.MailLastHour, s.MailPerHour), u.HeldUntil)
+                : new HubLimitRow(
+                    u.Key,
+                    "notify / ask",
+                    new(u.NotifyLastMinute, s.NotifyPerMinute),
+                    new(u.NotifyLastHour, s.NotifyPerHour),
+                    new(u.PendingAsks, s.MaxPendingAsks),
+                    new(u.AsksLast10Min, s.AsksPerTenMinutes),
+                    new(u.AttractLast10Min, s.AttractPerTenMinutes),
+                    none,
+                    none,
+                    u.HeldUntil))
             .OrderByDescending(r => r.HeldUntil is not null)
             .ThenByDescending(r => r.Fullest)
             .ThenBy(r => r.Key, StringComparer.Ordinal)

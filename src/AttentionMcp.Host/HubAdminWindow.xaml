@@ -136,7 +136,10 @@
             <TabItem Header="Limits">
                 <DockPanel>
                     <TextBlock x:Name="LimitsText" DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,8" Foreground="{StaticResource MutedBrush}" />
-                    <ListView x:Name="LimitList" />
+                    <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
+                        <Button x:Name="LimitReleaseButton" Content="Reset its limits" Style="{StaticResource SecondaryButton}" Click="OnLimitRelease" IsEnabled="False" />
+                    </StackPanel>
+                    <ListView x:Name="LimitList" SelectionMode="Single" SelectionChanged="OnLimitSelected" />
                 </DockPanel>
             </TabItem>
             <TabItem Header="Messages">

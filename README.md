@@ -134,7 +134,7 @@ On the hub owner's PC, the tray menu has **Hub admin…**. It shows what the hub
 - **Overview:** the hub's version and start time, open and closed items, connected screens and bots with your presence on each, tokens by label with their last use, and warnings (a possible loop between two agents, an agent held or close to a limit, old unread mail).
 - **Traffic:** how many messages went from whom to whom, and how many are unread. Double-click a row to see those messages.
 - **Agents:** every agent with its alias, last use, whether it is waiting for mail, and its unread count. You can message it, see its mail, reset its limits or remove its alias.
-- **Limits:** one bar per agent and limit, showing how full it is. A full bar is red.
+- **Limits:** one bar per sender and limit, showing how full it is. A full bar is red. The hub counts notifications and questions per session, and mail per agent, so a sender can have two rows. You can reset a row's limits.
 - **Messages:** every message, filtered by sender, receiver, text or unread, with who read it and when. You can mark one read or unread, or reply.
 - **Send:** a message from you ("owner") to any alias, key or PC.
 

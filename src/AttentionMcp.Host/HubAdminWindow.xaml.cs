@@ -156,7 +156,7 @@ public partial class HubAdminWindow : Window
             Presence = s.Presence?.State ?? "—",
             PresenceAt = HubAdminView.Ago(s.Presence?.At, now),
         }).ToList();
-        TokenList.ItemsSource = o.Tokens.OrderByDescending(t => t.LastUsedAt).Select(t => new { t.Label, LastUsed = HubAdminView.Ago(t.LastUsedAt, now) }).ToList();
+        TokenList.ItemsSource = o.Tokens.OrderByDescending(t => t.LastUsedAt).Select(t => new { Label = t.Admin ? t.Label + "  (admin)" : t.Label, LastUsed = HubAdminView.Ago(t.LastUsedAt, now) }).ToList();
         TrafficList.ItemsSource = o.Traffic.OrderByDescending(t => t.Count).ToList();
 
         var unread = o.Unread.ToDictionary(u => u.Key, StringComparer.OrdinalIgnoreCase);
@@ -172,21 +172,13 @@ public partial class HubAdminWindow : Window
         AgentList.ItemsSource = agents;
         AgentList.SelectedItem = agents.FirstOrDefault(a => a.Key == selected);
 
-        var s = o.Limits.Settings;
-        LimitsText.Text = s.Enabled
-            ? "Each bar shows how much of a limit an agent has used. A full bar means the hub rejects or holds that agent's next call. Usage is counted since the hub started."
-            : "The hub's loop guard is OFF: these limits are not enforced.";
-        LimitList.ItemsSource = HubAdminView.LimitRows(o.Limits).Select(r => new
-        {
-            r.Key,
-            r.NotifyMinute,
-            r.NotifyHour,
-            r.PendingAsks,
-            r.Asks,
-            r.Attract,
-            r.Mail,
-            Held = r.HeldUntil is { } until && until > now ? $"until {until.ToLocalTime():HH:mm}" : "",
-        }).ToList();
+        LimitsText.Text = o.Limits.Settings.Enabled
+            ? "Each bar shows how much of a limit a sender has used. A full bar means the hub rejects or holds its next call. The hub counts notifications and questions per session, and mail per agent, so a sender can have two rows. Usage is counted since the hub started."
+            : "The hub's loop guard is OFF: the notification and question limits are not enforced.";
+        var selectedLimit = (LimitList.SelectedItem as LimitRow)?.Row;
+        var limitRows = HubAdminView.LimitRows(o.Limits).Select(r => new LimitRow(r, r.HeldUntil is { } until && until > now ? $"until {until.ToLocalTime():HH:mm}" : "")).ToList();
+        LimitList.ItemsSource = limitRows;
+        LimitList.SelectedItem = limitRows.FirstOrDefault(r => r.Row.Key == selectedLimit?.Key && r.Row.Scope == selectedLimit.Scope);
 
         var current = SendTo.Text;
         SendTo.ItemsSource = o.Agents.Select(a => a.Alias).OfType<string>().Where(a => a.Length > 0).Distinct().Order()
@@ -198,17 +190,18 @@ public partial class HubAdminWindow : Window
     private void BuildLimitColumns()
     {
         var view = new GridView();
-        view.Columns.Add(new GridViewColumn { Header = "Agent", Width = 300, DisplayMemberBinding = new System.Windows.Data.Binding("Key") });
+        view.Columns.Add(new GridViewColumn { Header = "Sender", Width = 250, DisplayMemberBinding = new System.Windows.Data.Binding("Row.Key") });
+        view.Columns.Add(new GridViewColumn { Header = "Counts", Width = 80, DisplayMemberBinding = new System.Windows.Data.Binding("Row.Scope") });
         foreach (var (header, path) in new[]
                  {
-                     ("Notify / min", "NotifyMinute"), ("Notify / hour", "NotifyHour"), ("Open questions", "PendingAsks"),
-                     ("Questions / 10 min", "Asks"), ("Attract / 10 min", "Attract"), ("Mail / min", "Mail"),
+                     ("Notify / min", "Row.NotifyMinute"), ("Notify / hour", "Row.NotifyHour"), ("Open questions", "Row.PendingAsks"),
+                     ("Questions / 10 min", "Row.Asks"), ("Attract / 10 min", "Row.Attract"), ("Mail / min", "Row.MailMinute"), ("Mail / hour", "Row.MailHour"),
                  })
         {
             var template = (DataTemplate)XamlReader.Parse(
                 $$"""
                 <DataTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">
-                  <Grid Width="96" Height="18">
+                  <Grid Width="80" Height="18">
                     <ProgressBar Minimum="0" Maximum="1" Value="{Binding {{path}}.Fraction, Mode=OneWay}" BorderThickness="0" Background="#FF1F2328">
                       <ProgressBar.Style>
                         <Style TargetType="ProgressBar">
@@ -225,7 +218,7 @@ public partial class HubAdminWindow : Window
                   </Grid>
                 </DataTemplate>
                 """);
-            view.Columns.Add(new GridViewColumn { Header = header, Width = 112, CellTemplate = template });
+            view.Columns.Add(new GridViewColumn { Header = header, Width = 96, CellTemplate = template });
         }
 
         view.Columns.Add(new GridViewColumn { Header = "Held", Width = 90, DisplayMemberBinding = new System.Windows.Data.Binding("Held") });
@@ -304,6 +297,18 @@ public partial class HubAdminWindow : Window
 
         var answer = MessageBox.Show(this, $"Remove the alias “{agent.Alias}” from {agent.Key}?\n\nMail sent to “{agent.Alias}” then has no receiver until an agent claims the name again.", "Remove alias", MessageBoxButton.OKCancel, MessageBoxImage.Warning);
         if (answer == MessageBoxResult.OK && await RunAsync(ct => _client.RemoveAliasAsync(agent.Key, ct), $"Alias “{agent.Alias}” removed."))
+        {
+            await RefreshAsync();
+        }
+    }
+
+    // Limits
+
+    private void OnLimitSelected(object sender, SelectionChangedEventArgs e) => LimitReleaseButton.IsEnabled = LimitList.SelectedItem is LimitRow;
+
+    private async void OnLimitRelease(object sender, RoutedEventArgs e)
+    {
+        if (LimitList.SelectedItem is LimitRow limit && await RunAsync(ct => _client.ReleaseAsync(limit.Row.Key, ct), $"Limits reset for {limit.Row.Key}."))
         {
             await RefreshAsync();
         }
@@ -429,6 +434,8 @@ public partial class HubAdminWindow : Window
             SendButton.IsEnabled = true;
         }
     }
+
+    private sealed record LimitRow(HubLimitRow Row, string Held);
 
     private sealed record AgentRow(string Key, string Alias, string Client, string LastSeen, string Waiting, int Unread, string OldestUnread);
 

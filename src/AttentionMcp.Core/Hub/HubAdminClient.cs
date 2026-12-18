@@ -28,7 +28,7 @@ public sealed class HubAdminClient
     }
 
     public Task<HubAdminOverview> OverviewAsync(int hours, CancellationToken cancellationToken) =>
-        GetAsync<HubAdminOverview>($"overview?hours={Math.Clamp(hours, 1, 24 * 30)}", "read the overview", cancellationToken);
+        GetAsync<HubAdminOverview>($"overview?hours={Math.Clamp(hours, 1, 168)}", "read the overview", cancellationToken);
 
     public async Task<IReadOnlyList<HubAdminMessage>> MessagesAsync(HubMessageQuery query, CancellationToken cancellationToken)
     {
@@ -53,16 +53,27 @@ public sealed class HubAdminClient
         return await ReadAsync<HubAdminMessage>(response, "send the message", cancellationToken).ConfigureAwait(false);
     }
 
-    public Task MarkAsync(string messageId, bool read, CancellationToken cancellationToken) =>
-        PostAsync($"messages/{Uri.EscapeDataString(messageId)}/{(read ? "read" : "unread")}", read ? "mark the message read" : "mark the message unread", cancellationToken);
+    /// <summary>Marks a message read or unread; one that already is (409) counts as done.</summary>
+    public async Task MarkAsync(string messageId, bool read, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await PostAsync($"messages/{Uri.EscapeDataString(messageId)}/{(read ? "read" : "unread")}", null, read ? "mark the message read" : "mark the message unread", cancellationToken).ConfigureAwait(false);
+        }
+        catch (HubException ex) when (ex.Status == HttpStatusCode.Conflict)
+        {
+            // Tolerable: someone else got there first, and the message is already in the state asked for.
+            System.Diagnostics.Trace.TraceInformation($"Hub admin: message {messageId} was already {(read ? "read" : "unread")}: {ex.Message}");
+        }
+    }
 
-    /// <summary>Resets the agent's loop guard counters and any hold on it.</summary>
-    public Task ReleaseAsync(string agentKey, CancellationToken cancellationToken) =>
-        PostAsync($"agents/{Uri.EscapeDataString(agentKey)}/release", "release the agent", cancellationToken);
+    /// <summary>Resets the sender's limit counters and any hold on it. Keys hold slashes and spaces, so they go in the body.</summary>
+    public Task ReleaseAsync(string key, CancellationToken cancellationToken) =>
+        PostAsync("agents/release", JsonContent.Create(new { key }, options: _json), "reset the limits", cancellationToken);
 
     public async Task RemoveAliasAsync(string agentKey, CancellationToken cancellationToken)
     {
-        using var response = await SendAsync(HttpMethod.Delete, $"agents/{Uri.EscapeDataString(agentKey)}/alias", null, "remove the alias", cancellationToken).ConfigureAwait(false);
+        using var response = await SendAsync(HttpMethod.Delete, $"agents/alias?key={Uri.EscapeDataString(agentKey)}", null, "remove the alias", cancellationToken).ConfigureAwait(false);
     }
 
     private static void Add(List<string> parts, string name, string? value)
@@ -73,9 +84,9 @@ public sealed class HubAdminClient
         }
     }
 
-    private async Task PostAsync(string path, string what, CancellationToken cancellationToken)
+    private async Task PostAsync(string path, HttpContent? content, string what, CancellationToken cancellationToken)
     {
-        using var response = await SendAsync(HttpMethod.Post, path, null, what, cancellationToken).ConfigureAwait(false);
+        using var response = await SendAsync(HttpMethod.Post, path, content, what, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<T> GetAsync<T>(string path, string what, CancellationToken cancellationToken)
