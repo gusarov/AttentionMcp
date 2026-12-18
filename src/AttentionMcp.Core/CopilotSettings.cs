@@ -27,6 +27,21 @@ public sealed partial class CopilotSettings
     /// <summary>The agent id the hub keys as machine/id, e.g. copilot-vscode/gusarov.</summary>
     public static string AgentId(CopilotApp app, string account) => $"{AppName(app)}/{Account(account)}";
 
+    /// <summary>The readable name the hub shows for a bridge's agent id, e.g. "Copilot in VS Code (gusarov)".</summary>
+    public static string Title(string agentId)
+    {
+        var slash = agentId.IndexOf('/');
+        var (app, account) = slash < 0 ? (agentId, "") : (agentId[..slash], agentId[(slash + 1)..]);
+        var name = app switch
+        {
+            "copilot-cli" => "Copilot CLI",
+            "copilot-vscode" => "Copilot in VS Code",
+            "copilot-vs" => "Copilot in Visual Studio",
+            _ => app,
+        };
+        return account.Length > 0 ? $"{name} ({account})" : name;
+    }
+
     public static string AppName(CopilotApp app) => app switch
     {
         CopilotApp.Cli => "copilot-cli",

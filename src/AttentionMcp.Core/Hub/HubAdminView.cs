@@ -70,7 +70,7 @@ public static class HubAdminView
     public static HubUnread? UnreadFor(HubAdminOverview overview, HubAdminAgent agent)
     {
         var mine = overview.Unread.Where(u => Same(u.Key, agent.Key) || (agent.Alias is { Length: > 0 } alias && Same(u.Key, alias))).ToList();
-        return mine.Count == 0 ? null : new HubUnread(agent.Key, agent.Alias, mine.Sum(u => u.Count), mine.Min(u => u.OldestAt));
+        return mine.Count == 0 ? null : new HubUnread(agent.Key, agent.Alias, mine.Sum(u => u.Count), mine.Min(u => u.OldestAt), agent.Title);
     }
 
     /// <summary>
@@ -113,7 +113,7 @@ public static class HubAdminView
 
         foreach (var unread in overview.Unread.Where(u => u.OldestAt is { } at && now - at >= StaleUnread).OrderBy(u => u.OldestAt))
         {
-            warnings.Add($"{unread.Alias ?? unread.Key} has {unread.Count} unread, the oldest from {Ago(unread.OldestAt, now)}.");
+            warnings.Add($"{unread.Alias ?? unread.Title ?? unread.Key} has {unread.Count} unread, the oldest from {Ago(unread.OldestAt, now)}.");
         }
 
         return warnings;
