@@ -22,16 +22,14 @@ public sealed class HostMailSignal : IMailSignal
         _agentKey = agentKey;
     }
 
-    /// <summary>The hub's key for a Claude desktop session on this PC, e.g. x/local_…; null without a session link.</summary>
-    public static string? AgentKey(string machine, string? sessionLink)
+    /// <summary>
+    /// The hub's key for this agent: machine/local_… for a desktop session, machine/claude-code/… from a session id; null
+    /// for neither (the hub would key it by client name, which the relay can't match).
+    /// </summary>
+    public static string? AgentKey(string machine, AgentIdentity agent)
     {
-        if (sessionLink is null || !SessionLinks.IsAllowed(sessionLink))
-        {
-            return null;
-        }
-
-        var session = sessionLink[(sessionLink.IndexOf('=', StringComparison.Ordinal) + 1)..];
-        return $"{machine.ToLowerInvariant()}/{session}";
+        var name = agent.Link is { } link ? link[(link.IndexOf('=', StringComparison.Ordinal) + 1)..] : agent.Id;
+        return name is null ? null : $"{machine}/{name}".ToLowerInvariant();
     }
 
     public async Task<bool?> WaitAsync(DateTimeOffset since, TimeSpan timeout, CancellationToken cancellationToken)

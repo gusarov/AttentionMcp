@@ -75,24 +75,42 @@ public sealed class ClaudeCodeCommands
         // Hooks raise popups the model didn't choose (and the hub never carries them), so they are opt-in.
         var hooks = options.ContainsKey("hooks");
         var changed = hooks ? _settings.Install(settings, exe, permissionPopups, stopNotifications) : _settings.Uninstall(settings);
+
+        var hub = options.ContainsKey("hub");
+
+        // The wake hook waits for hub mail, so it is hub-only and, like the other hooks, opt-in: without --wake it is removed.
+        var wake = options.ContainsKey("wake");
+        if (wake && !hub)
+        {
+            throw new ArgumentException("--wake needs --hub: agent mail lives on the hub.");
+        }
+
+        var wakeChanged = wake ? _settings.InstallWake(settings, exe) : _settings.UninstallWake(settings);
         if (dryRun)
         {
             Console.WriteLine($"Would write {path}:");
             Console.WriteLine(settings.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
         }
-        else if (changed)
-        {
-            Save(path, settings);
-            Console.WriteLine(hooks
-                ? $"Hooks installed in {path} ({string.Join(", ", new[] { "Notification", stopNotifications ? "Stop" : null, permissionPopups ? "PermissionRequest" : null }.OfType<string>())})."
-                : $"Attention hooks removed from {path} (pass --hooks to install them).");
-        }
         else
         {
-            Console.WriteLine(hooks ? $"Hooks already up to date in {path}." : $"No Attention hooks in {path}.");
+            if (changed || wakeChanged)
+            {
+                Save(path, settings);
+            }
+
+            Console.WriteLine(!changed
+                ? hooks ? $"Hooks already up to date in {path}." : $"No Attention hooks in {path}."
+                : hooks
+                    ? $"Hooks installed in {path} ({string.Join(", ", new[] { "Notification", stopNotifications ? "Stop" : null, permissionPopups ? "PermissionRequest" : null }.OfType<string>())})."
+                    : $"Attention hooks removed from {path} (pass --hooks to install them).");
+            if (wakeChanged)
+            {
+                Console.WriteLine(wake
+                    ? $"Mail wake hook installed in {path} (Stop, asyncRewake): mail wakes an idle session."
+                    : $"Mail wake hook removed from {path} (pass --wake to install it).");
+            }
         }
 
-        var hub = options.ContainsKey("hub");
         HubConfig? hubConfig = null;
         if (hub)
         {
@@ -111,7 +129,7 @@ public sealed class ClaudeCodeCommands
         }
         else
         {
-            InstallInstructions(memoryPath, hub, exe, dryRun);
+            InstallInstructions(memoryPath, hub, wake, exe, dryRun);
         }
 
         if (hubConfig is not null)
@@ -157,7 +175,7 @@ public sealed class ClaudeCodeCommands
         if (File.Exists(path))
         {
             var settings = Load(path);
-            if (_settings.Uninstall(settings))
+            if (_settings.Uninstall(settings) | _settings.UninstallWake(settings))
             {
                 Save(path, settings);
                 Console.WriteLine($"Hooks removed from {path}.");
@@ -180,10 +198,10 @@ public sealed class ClaudeCodeCommands
     }
 
     /// <summary>Keeps the usage guidance as a marked block in CLAUDE.md, so every session has it in context.</summary>
-    private void InstallInstructions(string memoryPath, bool hub, string exe, bool dryRun)
+    private void InstallInstructions(string memoryPath, bool hub, bool wake, string exe, bool dryRun)
     {
         var existing = File.Exists(memoryPath) ? File.ReadAllText(memoryPath) : "";
-        var guidance = _instructions.WithExecutable(_instructions.ForMode(_instructions.BodyOf(EmbeddedSkill()), hub), exe);
+        var guidance = _instructions.WithExecutable(_instructions.ForMode(_instructions.BodyOf(EmbeddedSkill()), hub, wake), exe);
         var updated = _instructions.Upsert(existing, guidance);
         if (dryRun)
         {

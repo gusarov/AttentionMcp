@@ -25,15 +25,23 @@ public sealed class ClaudeCodeInstructions
     public const string HubOnlyBegin = "<!-- hub-only -->";
     public const string HubOnlyEnd = "<!-- /hub-only -->";
 
+    public const string WakeOnlyBegin = "<!-- wake-only -->";
+    public const string WakeOnlyEnd = "<!-- /wake-only -->";
+    public const string NoWakeBegin = "<!-- no-wake -->";
+    public const string NoWakeEnd = "<!-- /no-wake -->";
+
     /// <summary>
     /// The guidance for one mode: hub-only sections (between <see cref="HubOnlyBegin"/> and <see cref="HubOnlyEnd"/>)
-    /// are kept without their markers in hub mode and dropped in local mode.
+    /// are kept without their markers in hub mode and dropped in local mode; wake-only and no-wake sections likewise
+    /// follow whether the mail wake hook is installed.
     /// </summary>
-    public string ForMode(string body, bool hub)
+    public string ForMode(string body, bool hub, bool wake = false)
     {
         var text = body.Replace("\r\n", "\n");
         var result = new System.Text.StringBuilder();
         var inHubOnly = false;
+        var inWakeOnly = false;
+        var inNoWake = false;
         foreach (var line in text.Split('\n'))
         {
             switch (line.Trim())
@@ -44,9 +52,21 @@ public sealed class ClaudeCodeInstructions
                 case HubOnlyEnd:
                     inHubOnly = false;
                     continue;
+                case WakeOnlyBegin:
+                    inWakeOnly = true;
+                    continue;
+                case WakeOnlyEnd:
+                    inWakeOnly = false;
+                    continue;
+                case NoWakeBegin:
+                    inNoWake = true;
+                    continue;
+                case NoWakeEnd:
+                    inNoWake = false;
+                    continue;
             }
 
-            if (!inHubOnly || hub)
+            if ((!inHubOnly || hub) && (!inWakeOnly || wake) && (!inNoWake || !wake))
             {
                 result.Append(line).Append('\n');
             }

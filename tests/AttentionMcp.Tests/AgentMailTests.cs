@@ -222,11 +222,13 @@ public sealed class AgentMailTests : IDisposable
     }
 
     [Theory]
-    [InlineData("X", Link, "x/local_abc")]
-    [InlineData("X", null, null)]
-    [InlineData("X", "https://example.com/?session=local_abc", null)]
-    public void AgentKey_IsTheMachineAndDesktopSession(string machine, string? link, string? key) =>
-        Assert.Equal(key, HostMailSignal.AgentKey(machine, link));
+    [InlineData("X", Link, null, "x/local_abc")]
+    [InlineData("X", Link, "claude-code/s1", "x/local_abc")]
+    [InlineData("X", null, "claude-code/S1", "x/claude-code/s1")]
+    [InlineData("X", null, null, null)]
+    [InlineData("X", "https://example.com/?session=local_abc", null, null)]
+    public void AgentKey_IsTheMachineAndTheSession(string machine, string? link, string? id, string? key) =>
+        Assert.Equal(key, HostMailSignal.AgentKey(machine, AgentIdentity.Create(link, id)));
 
     [Fact]
     public async Task UnclaimedMachineMail_PopsUpAfterTheGrace_OnlyIfStillUnread()

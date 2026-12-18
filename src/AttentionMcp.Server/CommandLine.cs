@@ -67,12 +67,39 @@ public sealed class CommandLine
                 TimeSpan? timeout = Single(options, "timeout") is { } seconds
                     ? TimeSpan.FromSeconds(int.Parse(seconds, System.Globalization.CultureInfo.InvariantCulture))
                     : null;
-                // A desktop session waits on the local host's hub stream; anything else long-polls the hub.
-                var signal = HostMailSignal.AgentKey(Environment.MachineName, SessionLinks.FromEnvironment()) is { } key
-                    ? new HostMailSignal(_client, key)
-                    : null;
-                await new AgentMailWaiter(hub, TimeProvider.System, signal).WaitAsync(Console.Out, scope == "agent", timeout, cancellationToken);
-                return 0;
+                // With a local host, the session waits on the host's hub stream; without one it long-polls the hub.
+                var agentKey = HostMailSignal.AgentKey(Environment.MachineName, AgentIdentity.FromEnvironment());
+                var signal = agentKey is null ? null : new HostMailSignal(_client, agentKey);
+                var waiter = new AgentMailWaiter(hub, TimeProvider.System, signal);
+                if (!options.ContainsKey("hook"))
+                {
+                    await waiter.WaitAsync(Console.Out, scope == "agent", timeout, cancellationToken);
+                    return 0;
+                }
+
+                // Run by the asyncRewake Stop hook: the hook JSON arrives on stdin, and mail goes to stderr for Claude Code.
+                using (var stdin = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false)))
+                {
+                    var session = MailWakeHook.SessionId(await stdin.ReadToEndAsync(cancellationToken), Environment.GetEnvironmentVariable(AgentIdentity.ClaudeCodeSessionVariable))
+                        ?? throw new InvalidOperationException("wait-mail --hook needs a Claude Code session id (the Stop hook's session_id).");
+                    return await new MailWakeHook(MailWakeHook.DefaultStateDirectory, TimeProvider.System).RunAsync(
+                        session,
+                        Console.Error,
+                        (writer, ct) => waiter.WaitAsync(writer, scope == "agent", timeout, ct, quietTimeout: true),
+                        (resumeAt, ct) => hub.CreateAsync(
+                            new HubCreateRequest
+                            {
+                                Kind = HubItemKind.Notify,
+                                Title = "Agent mail wake limit reached",
+                                Message = $"Session `{agentKey ?? session}` was woken by mail {MailWakeHook.MaxWakesPerHour} times in the last hour, " +
+                                    $"so new mail no longer wakes it until **{resumeAt.ToLocalTime():HH:mm}**. The mail waits unread; " +
+                                    "the session still reads it with `check_inbox` or on its next turn. Two agents may be replying to each other.",
+                                Level = AttentionLevel.Warning,
+                                Source = "agent mail",
+                            },
+                            ct),
+                        cancellationToken);
+                }
 
             default:
                 return null;
@@ -323,18 +350,20 @@ public sealed class CommandLine
         AttentionMcp.Server list   [--pending]
         AttentionMcp.Server ping   [--start]
         AttentionMcp.Server stop-host
-        AttentionMcp.Server install-claude-code [--hub [--hub-url URL]] [--hooks [--no-permissions] [--no-stop]] [--no-instructions] [--no-mcp] [--settings PATH] [--dry-run]
+        AttentionMcp.Server install-claude-code [--hub [--hub-url URL]] [--hooks [--no-permissions] [--no-stop]] [--wake] [--no-instructions] [--no-mcp] [--settings PATH] [--dry-run]
                                    adds usage guidance to ~/.claude/CLAUDE.md and registers the MCP server with Claude Code:
                                    the local stdio server (default), or with --hub an Attention Hub (--hub-url is needed the first
                                    time and is saved; headers come from hub-headers). --local switches back to local mode
                                    Hooks (permission popups, turn end, idle) are installed only with --hooks, and removed otherwise
+                                   --wake (hub mode): a Stop hook that wakes an idle session when its agent mail arrives
         AttentionMcp.Server hub-token --hub-url URL
                                    creates this PC's hub tokens (~/.pat/<hub host>@attention and @attention-notifier) where
                                    missing, never overwriting, and prints only "<label> <sha256>" lines for the hub's admin
-        AttentionMcp.Server wait-mail [--scope agent|all] [--timeout SECONDS]
+        AttentionMcp.Server wait-mail [--scope agent|all] [--timeout SECONDS] [--hook]
                                    hub mode: waits for this agent's mail, prints it, marks it read and exits (prints "no mail" on
                                    timeout; default: wait until mail arrives). Run it as a background task to be woken by mail.
                                    --scope all also takes mail addressed to this whole machine
+                                   --hook: the Stop hook install-claude-code --wake adds (mail to stderr, exit code 2 wakes Claude)
         AttentionMcp.Server hub-headers   headersHelper for the hub: prints the token, this PC and the agent identity
         AttentionMcp.Server uninstall-claude-code [--no-mcp] [--settings PATH]
         AttentionMcp.Server claude-hook   Claude Code hook handler (reads the hook JSON on stdin)

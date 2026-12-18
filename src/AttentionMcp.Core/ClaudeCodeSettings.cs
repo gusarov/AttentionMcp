@@ -39,8 +39,46 @@ public sealed class ClaudeCodeSettings
         return before != settings.ToJsonString();
     }
 
-    /// <summary>Removes our hooks and any group or event they leave empty; returns whether anything was removed.</summary>
-    public bool Uninstall(JsonObject settings)
+    /// <summary>The hook <c>install-claude-code --wake</c> adds: <c>wait-mail --hook</c>, run in the background at every turn end.</summary>
+    public const string WakeVerb = "wait-mail";
+
+    /// <summary>Seconds the wake hook may wait for mail; a waiter that runs out exits quietly and the next turn end starts another.</summary>
+    public const int WakeHookTimeoutSeconds = 86400;
+
+    /// <summary>Installs the mail wake hook; returns whether the document changed.</summary>
+    public bool InstallWake(JsonObject settings, string serverExePath)
+    {
+        var before = settings.ToJsonString();
+        UninstallWake(settings);
+        var hooks = settings["hooks"] as JsonObject ?? new JsonObject();
+        settings["hooks"] = hooks;
+        var groups = hooks["Stop"] as JsonArray ?? new JsonArray();
+        hooks["Stop"] = groups;
+
+        // asyncRewake: runs in the background and wakes the idle session when it exits with code 2.
+        groups.Add(new JsonObject
+        {
+            ["hooks"] = new JsonArray(new JsonObject
+            {
+                ["type"] = "command",
+                ["command"] = Path.GetFullPath(serverExePath),
+                ["args"] = new JsonArray(WakeVerb, "--hook", "--timeout", (WakeHookTimeoutSeconds - 60).ToString(System.Globalization.CultureInfo.InvariantCulture)),
+                ["asyncRewake"] = true,
+                ["timeout"] = WakeHookTimeoutSeconds,
+            }),
+        });
+        return before != settings.ToJsonString();
+    }
+
+    /// <summary>Removes the mail wake hook; returns whether it was there.</summary>
+    public bool UninstallWake(JsonObject settings) => Remove(settings, entry => IsOurs(entry, WakeVerb));
+
+    public bool IsWakeInstalled(JsonObject settings) => Find(settings, entry => IsOurs(entry, WakeVerb));
+
+    /// <summary>Removes our notification hooks and any group or event they leave empty; returns whether anything was removed.</summary>
+    public bool Uninstall(JsonObject settings) => Remove(settings, entry => IsOurs(entry, HookVerb));
+
+    private static bool Remove(JsonObject settings, Func<JsonNode?, bool> ours)
     {
         if (settings["hooks"] is not JsonObject hooks)
         {
@@ -62,7 +100,7 @@ public sealed class ClaudeCodeSettings
                     continue;
                 }
 
-                foreach (var entry in entries.Where(IsOurs).ToList())
+                foreach (var entry in entries.Where(ours).ToList())
                 {
                     entries.Remove(entry);
                     removed = true;
@@ -88,14 +126,16 @@ public sealed class ClaudeCodeSettings
         return removed;
     }
 
-    public bool IsInstalled(JsonObject settings) =>
+    public bool IsInstalled(JsonObject settings) => Find(settings, entry => IsOurs(entry, HookVerb));
+
+    private static bool Find(JsonObject settings, Func<JsonNode?, bool> ours) =>
         settings["hooks"] is JsonObject hooks
         && hooks.Select(p => p.Value).OfType<JsonArray>()
             .SelectMany(groups => groups.OfType<JsonObject>())
             .Select(group => group["hooks"]).OfType<JsonArray>()
-            .Any(entries => entries.Any(IsOurs));
+            .Any(entries => entries.Any(ours));
 
-    private static bool IsOurs(JsonNode? entry)
+    private static bool IsOurs(JsonNode? entry, string verb)
     {
         if (entry is not JsonObject hook || hook["command"] is not JsonValue commandValue || !commandValue.TryGetValue<string>(out var command))
         {
@@ -104,7 +144,7 @@ public sealed class ClaudeCodeSettings
 
         var args = hook["args"] is JsonArray array ? string.Join(' ', array.Select(a => a?.ToString())) : "";
         return command.Contains(ServerExeName, StringComparison.OrdinalIgnoreCase)
-            && (command + " " + args).Contains(HookVerb, StringComparison.OrdinalIgnoreCase);
+            && (command + " " + args).Contains(verb, StringComparison.OrdinalIgnoreCase);
     }
 
     private static void Add(JsonObject hooks, string eventName, string? matcher, string command, int timeoutSeconds)
