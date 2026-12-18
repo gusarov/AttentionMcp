@@ -11,6 +11,9 @@ public sealed class NotificationCoordinator : IDisposable
     private readonly SettingsStore _settings;
     private readonly Dispatcher _dispatcher;
     private readonly Dictionary<string, PopupWindow> _popups = new(StringComparer.Ordinal);
+
+    // Auto-hiding popups in the order they appeared; only the first one counts down.
+    private readonly List<PopupWindow> _autoHideQueue = [];
     private readonly List<string> _deferred = [];
     private readonly HashSet<string> _held = new(StringComparer.Ordinal);
     private readonly PresenceMonitor _presence;
@@ -119,15 +122,35 @@ public sealed class NotificationCoordinator : IDisposable
             _dispatcher.BeginInvoke(PromoteDeferred);
         };
         _popups[requestId] = popup;
+        if (popup.AutoHides)
+        {
+            _autoHideQueue.Add(popup);
+            popup.AutoHideEnded += (_, _) =>
+            {
+                _autoHideQueue.Remove(popup);
+                StartNextAutoHide();
+            };
+        }
+
         _stack.Add(popup);
         popup.Show();
         _stack.Layout();
+        StartNextAutoHide();
         if (activate)
         {
             popup.Activate();
         }
 
         popup.Attract();
+    }
+
+    /// <summary>The oldest auto-hiding popup gets the turn; the next one starts its full period only after it is gone.</summary>
+    private void StartNextAutoHide()
+    {
+        if (_autoHideQueue.Count > 0)
+        {
+            _autoHideQueue[0].StartAutoHideTurn();
+        }
     }
 
     /// <summary>Re-stacks the visible popups, e.g. after the position setting changed.</summary>
