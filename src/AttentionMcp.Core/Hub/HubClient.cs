@@ -132,6 +132,37 @@ public sealed class HubClient
         await EnsureSuccessAsync(response, $"cancel item {id}", cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>Sends agent mail from this client's agent to an alias, an agent key or a machine name.</summary>
+    public async Task<HubMessage> SendMessageAsync(string to, string text, CancellationToken cancellationToken)
+    {
+        using var response = await SendAsync(HttpMethod.Post, "api/messages", JsonContent.Create(new { to, text }, options: _json), cancellationToken).ConfigureAwait(false);
+        await EnsureSuccessAsync(response, $"send a message to {to}", cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return await response.Content.ReadFromJsonAsync<HubMessage>(_json, cancellationToken).ConfigureAwait(false)
+                ?? throw new HubException($"The hub returned no message ({(int)response.StatusCode}).", response.StatusCode);
+        }
+        catch (JsonException ex)
+        {
+            throw new HubException("The hub's answer to a sent message isn't valid JSON.", response.StatusCode, ex);
+        }
+    }
+
+    /// <summary>The agents the hub has seen lately, with their aliases.</summary>
+    public async Task<IReadOnlyList<HubAdminAgent>> AgentsAsync(CancellationToken cancellationToken)
+    {
+        using var response = await SendAsync(HttpMethod.Get, "api/agents", null, cancellationToken).ConfigureAwait(false);
+        await EnsureSuccessAsync(response, "list the agents", cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return await response.Content.ReadFromJsonAsync<List<HubAdminAgent>>(_json, cancellationToken).ConfigureAwait(false) ?? [];
+        }
+        catch (JsonException ex)
+        {
+            throw new HubException("The hub returned an agent list that isn't valid JSON.", response.StatusCode, ex);
+        }
+    }
+
     /// <summary>Marks a message read; false when it was already read (409), by this agent or another.</summary>
     public async Task<bool> AckAsync(string messageId, CancellationToken cancellationToken)
     {
