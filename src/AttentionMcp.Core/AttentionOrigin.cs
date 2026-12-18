@@ -72,6 +72,9 @@ public static partial class SessionLinks
             ? ClaudeDesktopPrefix + id
             : null;
 
+    /// <summary>The link of a desktop session by its id (<c>local_…</c>); null when it isn't a valid id.</summary>
+    public static string? ForDesktopSession(string id) => DesktopSessionId().IsMatch(id) ? ClaudeDesktopPrefix + id : null;
+
     /// <summary>Only exact desktop-session links are opened, since any local process can submit a request.</summary>
     public static bool IsAllowed(string? link) =>
         link is not null

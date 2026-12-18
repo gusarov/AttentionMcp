@@ -141,7 +141,8 @@ public partial class App : Application
         var hubUrl = config.Url;
         var token = config.NotifierToken;
 
-        var rest = new HubClient(new HttpClient { Timeout = TimeSpan.FromSeconds(30) }, hubUrl, token, serializer);
+        var restHttp = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+        var rest = new HubClient(restHttp, hubUrl, token, serializer);
         var stream = new HubClient(new HttpClient { Timeout = Timeout.InfiniteTimeSpan }, hubUrl, token, serializer);
         _hubMirror = new HubMirror(_store!, rest, Environment.MachineName, TimeProvider.System);
         _hubMirror.AnsweredElsewhere += (_, item) => _store!.Submit(new AttentionRequest
@@ -170,6 +171,13 @@ public partial class App : Application
 
         var subscription = new HubSubscription(stream, TimeProvider.System);
         var unclaimed = new UnclaimedMailNotifier(rest, _store!, Environment.MachineName, TimeProvider.System);
+        // Mail a desktop session here leaves unread is pushed through this PC's babysitter session, if one is open.
+        var hostAgent = AgentIdentity.Create(null, "attention-host");
+        var babysitter = new MailBabysitter(
+            new HubClient(restHttp, hubUrl, token, serializer, hostAgent),
+            session => new HubClient(restHttp, hubUrl, token, serializer, session),
+            Environment.MachineName,
+            TimeProvider.System);
         subscription.EventReceived += (_, hubEvent) =>
         {
             if (hubEvent is { Type: HubEventType.Message, Message: { } mail })
@@ -177,6 +185,7 @@ public partial class App : Application
                 // Wakes local wait-mail callers; mail for the whole PC gets a popup if no agent reads it.
                 _mailRelay.Publish(mail);
                 unclaimed.Observe(mail, _hubCts!.Token);
+                babysitter.Observe(mail, _hubCts!.Token);
                 return;
             }
 

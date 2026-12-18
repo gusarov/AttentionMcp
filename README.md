@@ -128,6 +128,10 @@ Delivery doesn't depend on this relay: the inbox read (peek, print, ack) is the 
 
 Mail sent to the whole PC (`to` is the machine name) goes to whichever agent there reads it first. If no agent has read it after 3 minutes, the desktop app shows it in a popup. It only peeks, so the mail stays for the agents. The hub's own 30-minute reminder for unread mail opens the session the mail is for: that session on this PC, or claude.ai's session list for a session on another PC.
 
+### Mail a session did not pick up
+
+A desktop session gets its mail from its Stop hook. When mail for a desktop session on this PC is still unread after 3 minutes, whatever the reason, the desktop app asks the PC's **babysitter session** to push it: the babysitter wakes the target with the Claude desktop app's own session message, so the target stays a normal desktop session. This also wakes a session whose process has stopped. Nothing happens on a PC without a babysitter session. See [docs/babysitter-session.md](docs/babysitter-session.md) for how it works and how to start one.
+
 ### Hub admin window
 
 On the hub owner's PC, the tray menu has **Hub admin…**. It shows what the hub's owner needs:
