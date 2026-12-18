@@ -25,6 +25,9 @@ public sealed record HubConfig(Uri Url, string? PatDirectory = null)
     /// <summary>The desktop notifier's own token: ~/.pat/&lt;hub host&gt;@attention-notifier.</summary>
     public HubToken NotifierToken => Token("attention-notifier");
 
+    /// <summary>The hub owner's admin token, on the owner's PC only: ~/.pat/&lt;hub host&gt;@attention-admin.</summary>
+    public HubToken AdminToken => Token("attention-admin");
+
     /// <summary>The configured hub, or null when hub mode isn't set up. ATTENTION_HUB_URL overrides the file.</summary>
     /// <exception cref="InvalidOperationException">The file exists but isn't a valid hub config.</exception>
     public static HubConfig? Load() => Load(Environment.GetEnvironmentVariable(UrlVariable), FilePath);

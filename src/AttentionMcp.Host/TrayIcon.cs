@@ -27,6 +27,8 @@ public sealed partial class TrayIcon : IDisposable
     private readonly ToolStripMenuItem _releaseHeld;
     private readonly LoopGuard _guard;
     private HistoryWindow? _historyWindow;
+    private HubAdminWindow? _hubAdminWindow;
+    private readonly ToolStripMenuItem _hubAdmin;
     private string? _hubStatus;
     private string? _presenceStatus;
     private IntPtr _iconHandle;
@@ -68,6 +70,8 @@ public sealed partial class TrayIcon : IDisposable
         });
         _releaseHeld = new ToolStripMenuItem("Release all held sessions", null, (_, _) => _guard.ReleaseAll());
 
+        _hubAdmin = new ToolStripMenuItem("Hub admin…", null, (_, _) => ShowHubAdmin());
+
         var menu = new ContextMenuStrip();
         menu.Items.AddRange(
         [
@@ -75,6 +79,7 @@ public sealed partial class TrayIcon : IDisposable
             new ToolStripSeparator(),
             new ToolStripMenuItem("Show pending", null, (_, _) => _coordinator.ShowAllPending()),
             new ToolStripMenuItem("History…", null, (_, _) => ShowHistory()),
+            _hubAdmin,
             new ToolStripMenuItem("Mark all notifications read", null, (_, _) =>
                 _store.ResolveAllPending(AttentionKind.Notify, AttentionStatus.Acknowledged, null, "tray")),
             new ToolStripSeparator(),
@@ -147,6 +152,24 @@ public sealed partial class TrayIcon : IDisposable
         {
             ShowHistory();
         }
+    }
+
+    /// <summary>The hub owner's window; offered only on a PC that holds the hub's admin token.</summary>
+    private void ShowHubAdmin()
+    {
+        if (_hubAdminWindow is null)
+        {
+            if (HubAdminWindow.Open() is not { } window)
+            {
+                return;
+            }
+
+            _hubAdminWindow = window;
+            _hubAdminWindow.Closed += (_, _) => _hubAdminWindow = null;
+        }
+
+        _hubAdminWindow.Show();
+        _hubAdminWindow.Activate();
     }
 
     private void ShowHistory()
@@ -235,6 +258,7 @@ public sealed partial class TrayIcon : IDisposable
 
     private void SyncToggles()
     {
+        _hubAdmin.Visible = HubAdminWindow.Available;
         _doNotDisturb.Checked = _settings.Current.DoNotDisturb;
         _sounds.Checked = _settings.Current.SoundEnabled;
         _respectPresence.Checked = _settings.Current.RespectPresence;
