@@ -20,6 +20,9 @@ public partial class PopupWindow : Window
     private readonly DispatcherTimer _ticker = new() { Interval = TimeSpan.FromSeconds(1) };
     private DateTimeOffset _lastReminder = DateTimeOffset.UtcNow;
     private TimeSpan? _autoHide;
+
+    // Auto-hiding popups take turns (the coordinator starts one at a time), so several don't vanish together while one is read.
+    private bool _autoHideTurn;
     private int _progressGeneration;
     private bool _responded;
     private bool _concealed;
@@ -85,10 +88,47 @@ public partial class PopupWindow : Window
                 Respond(DismissStatus, null, null);
             }
         };
-        Closed += (_, _) => _ticker.Stop();
+        Closed += (_, _) =>
+        {
+            _ticker.Stop();
+            EndAutoHide();
+        };
+    }
+
+    private void EndAutoHide()
+    {
+        if (_autoHide is null && !_autoHideTurn && AutoHideEnded is null)
+        {
+            return;
+        }
+
+        var ended = AutoHideEnded;
+        AutoHideEnded = null;
+        ended?.Invoke(this, EventArgs.Empty);
     }
 
     public event EventHandler<PopupResponse>? Responded;
+
+    /// <summary>Raised once when this popup stops auto-hiding: shown from the tray, or closed. The next one's turn starts.</summary>
+    public event EventHandler? AutoHideEnded;
+
+    /// <summary>A notification that hides by itself, once it gets its turn.</summary>
+    public bool AutoHides => _autoHide is not null;
+
+    /// <summary>Starts this popup's auto-hide countdown, a full period from now.</summary>
+    public void StartAutoHideTurn()
+    {
+        if (_autoHide is null || _autoHideTurn)
+        {
+            return;
+        }
+
+        _autoHideTurn = true;
+        if (!_concealed && !IsMouseOver)
+        {
+            StartProgress();
+        }
+    }
 
     public string RequestId => _request.Id;
 
@@ -110,8 +150,10 @@ public partial class PopupWindow : Window
         if (_autoHide is not null)
         {
             _autoHide = null;
+            _autoHideTurn = false;
             PauseAutoHide();
             ProgressBar.Visibility = Visibility.Collapsed;
+            EndAutoHide();
         }
 
         if (activate)
@@ -363,6 +405,15 @@ public partial class PopupWindow : Window
         TimeSpan duration;
         if (_autoHide is { } autoHide)
         {
+            // Waiting for its turn: a full bar that doesn't move yet.
+            ProgressBar.Visibility = Visibility.Visible;
+            if (!_autoHideTurn)
+            {
+                ProgressScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+                ProgressScale.ScaleX = 1;
+                return;
+            }
+
             from = 1;
             duration = autoHide;
         }

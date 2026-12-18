@@ -66,7 +66,7 @@ Messages support light markdown: `**bold**`, `*italic*`, `` `code` ``, `- bullet
 
 * **Popup**: stacks on the right edge of the screen (bottom right by default; tray menu **Popup position**, or `popupPosition` in settings: `bottom_right`, `right_center`, `top_right`). It is draggable and doesn't steal focus (except for `urgent`).
 * **Open**: popups and toasts from an agent have an **Open** button that brings the agent's window to the front: the Claude app, VS Code or the terminal the agent runs in (the nearest ancestor process that owns a window). For Claude Code in the Claude desktop app it also switches to the exact session through a `claude://code/continue?session=local_…` link. Open marks a notification as read and leaves a question open.
-  Enter sends the reply, Shift+Enter adds a new line and Esc dismisses. Notifications auto-hide after 12 s and stay *unread* in the tray.
+  Enter sends the reply, Shift+Enter adds a new line and Esc dismisses. Notifications auto-hide after 12 s and stay *unread* in the tray. They take turns: only the oldest one counts down, and the next starts its 12 s when it closes, so several never vanish together while you read one.
 * **Toast**: mirrored silently into the Action Center while the popup is visible. It shows a banner only when popups are suppressed.
   You can answer from the toast's buttons and reply box.
 * **Sound and flash**: a Windows media sound per level. Questions flash the taskbar until you look at them.
