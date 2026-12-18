@@ -18,6 +18,9 @@ public sealed class ClaudeCodeCommands
     private readonly AttentionClient _client;
     private readonly ClaudeCodeHook _hook = new();
     private readonly ClaudeCodeSettings _settings = new();
+
+    // People edit settings.json by hand: keep quotes and non-ASCII readable instead of \u0022 escapes.
+    private static readonly JsonSerializerOptions SettingsJson = new() { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
     private readonly ClaudeCodeInstructions _instructions = new();
 
     public ClaudeCodeCommands(AttentionClient client)
@@ -89,7 +92,7 @@ public sealed class ClaudeCodeCommands
         if (dryRun)
         {
             Console.WriteLine($"Would write {path}:");
-            Console.WriteLine(settings.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+            Console.WriteLine(settings.ToJsonString(SettingsJson));
         }
         else
         {
@@ -415,7 +418,7 @@ public sealed class ClaudeCodeCommands
 
     /// <summary>Keeps the previous file as &lt;name&gt;.attention-backup, then writes atomically.</summary>
     private static void Save(string path, JsonObject settings) =>
-        Save(path, settings.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + Environment.NewLine);
+        Save(path, settings.ToJsonString(SettingsJson) + Environment.NewLine);
 
     private static void Save(string path, string content)
     {
