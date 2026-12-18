@@ -66,6 +66,25 @@ public static class HubAdminView
             .ToList();
     }
 
+    /// <summary>The agent's unread mail: sent to its key or to its alias. Null when it has none.</summary>
+    public static HubUnread? UnreadFor(HubAdminOverview overview, HubAdminAgent agent)
+    {
+        var mine = overview.Unread.Where(u => Same(u.Key, agent.Key) || (agent.Alias is { Length: > 0 } alias && Same(u.Key, alias))).ToList();
+        return mine.Count == 0 ? null : new HubUnread(agent.Key, agent.Alias, mine.Sum(u => u.Count), mine.Min(u => u.OldestAt));
+    }
+
+    /// <summary>
+    /// Unread mail nobody is there to read: its address is no listed agent's key or alias (a name nobody holds now, or
+    /// an agent the hub no longer lists). Oldest first.
+    /// </summary>
+    public static IReadOnlyList<HubUnread> UnreadWithoutReceiver(HubAdminOverview overview) =>
+        overview.Unread
+            .Where(u => !overview.Agents.Any(a => Same(u.Key, a.Key) || (a.Alias is { Length: > 0 } alias && Same(u.Key, alias))))
+            .OrderBy(u => u.OldestAt)
+            .ToList();
+
+    private static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
     /// <summary>What needs the owner's eye, most serious first; empty when all is well.</summary>
     public static IReadOnlyList<string> Warnings(HubAdminOverview overview, DateTimeOffset now)
     {

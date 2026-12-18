@@ -159,16 +159,23 @@ public partial class HubAdminWindow : Window
         TokenList.ItemsSource = o.Tokens.OrderByDescending(t => t.LastUsedAt).Select(t => new { Label = t.Admin ? t.Label + "  (admin)" : t.Label, LastUsed = HubAdminView.Ago(t.LastUsedAt, now) }).ToList();
         TrafficList.ItemsSource = o.Traffic.OrderByDescending(t => t.Count).ToList();
 
-        var unread = o.Unread.ToDictionary(u => u.Key, StringComparer.OrdinalIgnoreCase);
         var selected = (AgentList.SelectedItem as AgentRow)?.Key;
-        var agents = o.Agents.OrderByDescending(a => a.LastSeen).Select(a => new AgentRow(
-            a.Key,
-            a.Alias ?? "",
-            a.Client ?? "",
-            HubAdminView.Ago(a.LastSeen, now),
-            a.WaitingNow switch { true => "yes", false => "no", null => "—" },
-            unread.TryGetValue(a.Key, out var u) ? u.Count : 0,
-            unread.TryGetValue(a.Key, out var oldest) ? HubAdminView.Ago(oldest.OldestAt, now) : "")).ToList();
+        var agents = o.Agents.OrderByDescending(a => a.LastSeen).Select(a =>
+        {
+            var unread = HubAdminView.UnreadFor(o, a);
+            return new AgentRow(
+                a.Key,
+                a.Alias ?? "",
+                a.Client ?? "",
+                HubAdminView.Ago(a.LastSeen, now),
+                a.WaitingNow switch { true => "yes", false => "no", null => "—" },
+                unread?.Count ?? 0,
+                unread is null ? "" : HubAdminView.Ago(unread.OldestAt, now));
+        }).ToList();
+
+        // Mail nobody is there to read goes on top: otherwise the header counts unread mail that no row shows.
+        agents.InsertRange(0, HubAdminView.UnreadWithoutReceiver(o).Select(u =>
+            new AgentRow(u.Key, "", "(no receiver)", "—", "—", u.Count, HubAdminView.Ago(u.OldestAt, now), HasAgent: false)));
         AgentList.ItemsSource = agents;
         AgentList.SelectedItem = agents.FirstOrDefault(a => a.Key == selected);
 
@@ -260,8 +267,9 @@ public partial class HubAdminWindow : Window
     private void OnAgentSelected(object sender, SelectionChangedEventArgs e)
     {
         var agent = AgentList.SelectedItem as AgentRow;
-        AgentMessageButton.IsEnabled = AgentMailButton.IsEnabled = AgentReleaseButton.IsEnabled = agent is not null;
-        AgentAliasButton.IsEnabled = agent is { Alias.Length: > 0 };
+        AgentMessageButton.IsEnabled = AgentMailButton.IsEnabled = agent is not null;
+        AgentReleaseButton.IsEnabled = agent is { HasAgent: true };
+        AgentAliasButton.IsEnabled = agent is { HasAgent: true, Alias.Length: > 0 };
     }
 
     private void OnAgentMessage(object sender, RoutedEventArgs e)
@@ -437,7 +445,7 @@ public partial class HubAdminWindow : Window
 
     private sealed record LimitRow(HubLimitRow Row, string Held);
 
-    private sealed record AgentRow(string Key, string Alias, string Client, string LastSeen, string Waiting, int Unread, string OldestUnread);
+    private sealed record AgentRow(string Key, string Alias, string Client, string LastSeen, string Waiting, int Unread, string OldestUnread, bool HasAgent = true);
 
     private sealed record MessageRow(HubAdminMessage Message, string Time, string From, string To, string Read, string Preview);
 }
