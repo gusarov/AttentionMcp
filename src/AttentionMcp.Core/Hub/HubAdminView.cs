@@ -1,0 +1,110 @@
+using System.Globalization;
+
+namespace AttentionMcp.Core.Hub;
+
+/// <summary>One limit for one agent: how much is used, and how full that is.</summary>
+public sealed record HubLimitCell(int Used, int Limit)
+{
+    /// <summary>0 to 1; 0 when the hub reported no limit.</summary>
+    public double Fraction => Limit <= 0 ? 0 : Math.Min(1, (double)Used / Limit);
+
+    public bool Full => Limit > 0 && Used >= Limit;
+
+    public string Text => Limit <= 0 ? Used.ToString(CultureInfo.InvariantCulture) : $"{Used} / {Limit}";
+}
+
+public sealed record HubLimitRow(
+    string Key,
+    HubLimitCell NotifyMinute,
+    HubLimitCell NotifyHour,
+    HubLimitCell PendingAsks,
+    HubLimitCell Asks,
+    HubLimitCell Attract,
+    HubLimitCell Mail,
+    DateTimeOffset? HeldUntil)
+{
+    /// <summary>The fullest of this agent's limits, for sorting.</summary>
+    public double Fullest => new[] { NotifyMinute, NotifyHour, PendingAsks, Asks, Attract, Mail }.Max(c => c.Fraction);
+}
+
+/// <summary>What the admin window derives from an overview: limit fill, warnings and readable times.</summary>
+public static class HubAdminView
+{
+    /// <summary>From this share of a limit up, an agent is called out as close to it.</summary>
+    public const double NearLimit = 0.8;
+
+    /// <summary>Unread mail older than this is called out.</summary>
+    public static readonly TimeSpan StaleUnread = TimeSpan.FromMinutes(30);
+
+    /// <summary>One row per agent, fullest first.</summary>
+    public static IReadOnlyList<HubLimitRow> LimitRows(HubLimits limits)
+    {
+        var s = limits.Settings;
+        return limits.Usage
+            .Select(u => new HubLimitRow(
+                u.Key,
+                new(u.NotifyLastMinute, s.NotifyPerMinute),
+                new(u.NotifyLastHour, s.NotifyPerHour),
+                new(u.PendingAsks, s.MaxPendingAsks),
+                new(u.AsksLast10Min, s.AsksPerTenMinutes),
+                new(u.AttractLast10Min, s.AttractPerTenMinutes),
+                new(u.MailLastMinute, s.MailPerMinute),
+                u.HeldUntil))
+            .OrderByDescending(r => r.HeldUntil is not null)
+            .ThenByDescending(r => r.Fullest)
+            .ThenBy(r => r.Key, StringComparer.Ordinal)
+            .ToList();
+    }
+
+    /// <summary>What needs the owner's eye, most serious first; empty when all is well.</summary>
+    public static IReadOnlyList<string> Warnings(HubAdminOverview overview, DateTimeOffset now)
+    {
+        var warnings = new List<string>();
+        if (overview.Server.MongoOk == false)
+        {
+            warnings.Add("The hub can't reach its database.");
+        }
+
+        foreach (var loop in overview.Loops.OrderByDescending(l => l.MessagesLast10Min))
+        {
+            warnings.Add($"Possible loop: {loop.A} and {loop.B} exchanged {loop.MessagesLast10Min} messages in 10 minutes.");
+        }
+
+        foreach (var row in LimitRows(overview.Limits))
+        {
+            if (row.HeldUntil is { } until && until > now)
+            {
+                warnings.Add($"{row.Key} is held by the loop guard until {until.ToLocalTime():HH:mm}.");
+            }
+            else if (row.Fullest >= NearLimit)
+            {
+                warnings.Add($"{row.Key} is at {row.Fullest:P0} of a limit.");
+            }
+        }
+
+        foreach (var unread in overview.Unread.Where(u => u.OldestAt is { } at && now - at >= StaleUnread).OrderBy(u => u.OldestAt))
+        {
+            warnings.Add($"{unread.Alias ?? unread.Key} has {unread.Count} unread, the oldest from {Ago(unread.OldestAt, now)}.");
+        }
+
+        return warnings;
+    }
+
+    /// <summary>"just now", "5 min ago", "3 h ago", then the local date and time; "—" for no time.</summary>
+    public static string Ago(DateTimeOffset? at, DateTimeOffset now)
+    {
+        if (at is not { } time)
+        {
+            return "—";
+        }
+
+        var age = now - time;
+        return age switch
+        {
+            _ when age < TimeSpan.FromMinutes(1) => "just now",
+            _ when age < TimeSpan.FromHours(1) => $"{(int)age.TotalMinutes} min ago",
+            _ when age < TimeSpan.FromHours(24) => $"{(int)age.TotalHours} h ago",
+            _ => time.ToLocalTime().ToString("MMM d HH:mm", CultureInfo.InvariantCulture),
+        };
+    }
+}

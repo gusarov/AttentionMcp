@@ -33,6 +33,21 @@ public partial class App : Application
     {
         base.OnStartup(e);
 
+        // --hub-admin: only the hub owner's window, beside a running host (no tray icon, pipe or popups of its own).
+        if (e.Args.Contains("--hub-admin", StringComparer.OrdinalIgnoreCase))
+        {
+            if (HubAdminWindow.Open() is not { } admin)
+            {
+                MessageBox.Show("This PC has no hub admin token. On the hub owner's PC, run: AttentionMcp.Server hub-token --admin", "Attention Hub — Admin", MessageBoxButton.OK, MessageBoxImage.Information);
+                Shutdown();
+                return;
+            }
+
+            admin.Closed += (_, _) => Shutdown();
+            admin.Show();
+            return;
+        }
+
         _instanceMutex = new Mutex(true, $@"Local\AttentionMcp.Host.{Environment.UserName}", out var isFirstInstance);
         if (!isFirstInstance)
         {

@@ -25,6 +25,9 @@ public sealed class HubTokenIssuer
         ];
     }
 
+    /// <summary>The hub owner's admin token, created if missing. Only the owner's PC should have one.</summary>
+    public IssuedToken EnsureAdmin(HubConfig config, string machine) => Ensure(config.AdminToken, $"admin-{Label(machine)}");
+
     /// <summary>Lowercase, and only letters, digits, '-' and '.': ':' separates fields in the hub's token config.</summary>
     public static string Label(string machine)
     {

@@ -128,6 +128,22 @@ Delivery doesn't depend on this relay: the inbox read (peek, print, ack) is the 
 
 Mail sent to the whole PC (`to` is the machine name) goes to whichever agent there reads it first. If no agent has read it after 3 minutes, the desktop app shows it in a popup. It only peeks, so the mail stays for the agents. The hub's own 30-minute reminder for unread mail opens the session the mail is for: that session on this PC, or claude.ai's session list for a session on another PC.
 
+### Hub admin window
+
+On the hub owner's PC, the tray menu has **Hub admin…**. It shows what the hub's owner needs:
+- **Overview:** the hub's version and start time, open and closed items, connected screens and bots with your presence on each, tokens by label with their last use, and warnings (a possible loop between two agents, an agent held or close to a limit, old unread mail).
+- **Traffic:** how many messages went from whom to whom, and how many are unread. Double-click a row to see those messages.
+- **Agents:** every agent with its alias, last use, whether it is waiting for mail, and its unread count. You can message it, see its mail, reset its limits or remove its alias.
+- **Limits:** one bar per agent and limit, showing how full it is. A full bar is red.
+- **Messages:** every message, filtered by sender, receiver, text or unread, with who read it and when. You can mark one read or unread, or reply.
+- **Send:** a message from you ("owner") to any alias, key or PC.
+
+It needs the hub's admin API (`api/attention/admin/…`) and an admin token:
+1. Run `AttentionMcp.Server hub-token --admin` on the owner's PC only. It creates `~/.pat/<hub host>@attention-admin` and prints an `admin-<pc> <sha256>` line.
+2. The hub's admin registers that label as an admin token.
+
+The menu entry shows only on a PC with that token file. `AttentionMcp.Host.exe --hub-admin` opens just this window.
+
 ### The hub protocol
 
 All endpoints are under `/api/`, with `Authorization: Bearer <token>`. A hub stores only the SHA-256 of each token, each with a label (e.g. `agent-<host>`, `notifier-<host>`), and answers 401 without a known token. JSON properties are camelCase, and enum values are lowercase snake_case (`timed_out`).

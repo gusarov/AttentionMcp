@@ -225,7 +225,14 @@ public sealed class CommandLine
             ? new HubConfig(url)
             : HubConfig.Load() ?? throw new ArgumentException("--hub-url <https://your-hub/> is required.");
 
-        var tokens = new HubTokenIssuer().Ensure(config, Environment.MachineName);
+        var issuer = new HubTokenIssuer();
+        var tokens = issuer.Ensure(config, Environment.MachineName).ToList();
+        if (options.ContainsKey("admin"))
+        {
+            // The owner's PC only: this token opens the hub's admin API (every message, limits, manual actions).
+            tokens.Add(issuer.EnsureAdmin(config, Environment.MachineName));
+        }
+
         foreach (var token in tokens)
         {
             Console.Error.WriteLine($"{(token.Created ? "Created" : "Kept existing")} {token.Path}");
@@ -356,9 +363,10 @@ public sealed class CommandLine
                                    time and is saved; headers come from hub-headers). --local switches back to local mode
                                    Hooks (permission popups, turn end, idle) are installed only with --hooks, and removed otherwise
                                    --wake (hub mode): a Stop hook that wakes an idle session when its agent mail arrives
-        AttentionMcp.Server hub-token --hub-url URL
+        AttentionMcp.Server hub-token --hub-url URL [--admin]
                                    creates this PC's hub tokens (~/.pat/<hub host>@attention and @attention-notifier) where
                                    missing, never overwriting, and prints only "<label> <sha256>" lines for the hub's admin
+                                   --admin (the hub owner's PC only): also the admin token, for the tray's "Hub admin" window
         AttentionMcp.Server wait-mail [--scope agent|all] [--timeout SECONDS] [--hook]
                                    hub mode: waits for this agent's mail, prints it, marks it read and exits (prints "no mail" on
                                    timeout; default: wait until mail arrives). Run it as a background task to be woken by mail.
