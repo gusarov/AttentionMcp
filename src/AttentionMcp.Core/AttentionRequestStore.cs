@@ -16,6 +16,9 @@ public sealed class AttentionRequestStore : IDisposable
     private readonly Dictionary<string, Entry> _entries = new(StringComparer.Ordinal);
     private readonly List<string> _order = [];
 
+    // Hub items that were still pending when the host last stopped; the hub's snapshot brings them back.
+    private readonly HashSet<string> _pendingBeforeRestart = new(StringComparer.Ordinal);
+
     /// <summary>When the last request with each <see cref="AttentionRequest.ReplaceKey"/> arrived, shown or skipped.</summary>
     private readonly Dictionary<string, DateTimeOffset> _turnEnds = new(StringComparer.Ordinal);
     private readonly TimeProvider _time;
@@ -258,6 +261,15 @@ public sealed class AttentionRequestStore : IDisposable
         }
     }
 
+    /// <summary>Whether this hub item was already pending, so already shown, before the host restarted.</summary>
+    public bool WasPendingBeforeRestart(string requestId)
+    {
+        lock (_gate)
+        {
+            return _pendingBeforeRestart.Contains(requestId);
+        }
+    }
+
     /// <summary>Restores history from a previous run. Asks that were left pending can no longer be answered.</summary>
     public void Load(IEnumerable<AttentionRecord> records)
     {
@@ -275,6 +287,7 @@ public sealed class AttentionRequestStore : IDisposable
                 // The hub's snapshot brings pending mirrored items back with their current state.
                 if (response.Status == AttentionStatus.Pending && record.Request.Remote)
                 {
+                    _pendingBeforeRestart.Add(record.Request.Id);
                     continue;
                 }
 

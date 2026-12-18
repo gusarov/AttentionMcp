@@ -12,11 +12,17 @@ public sealed class HubMirror : IDisposable
     private readonly HubClient _client;
     private readonly string _machine;
 
-    public HubMirror(AttentionRequestStore store, HubClient client, string machine)
+    /// <summary>After a restart, unread notifications older than this come back quietly instead of popping up again.</summary>
+    public static readonly TimeSpan RepopWindow = TimeSpan.FromHours(24);
+
+    private readonly TimeProvider _time;
+
+    public HubMirror(AttentionRequestStore store, HubClient client, string machine, TimeProvider? time = null)
     {
         _store = store;
         _client = client;
         _machine = machine;
+        _time = time ?? TimeProvider.System;
         _store.RemoteAnswered += OnRemoteAnswered;
     }
 
@@ -194,10 +200,20 @@ public sealed class HubMirror : IDisposable
 
     private void Add(HubItem item)
     {
-        if (_store.Get(item.Id) is null)
+        if (_store.Get(item.Id) is not null)
         {
-            _store.Submit(ToRequest(item));
+            return;
         }
+
+        var request = ToRequest(item);
+        if (request.Kind == AttentionKind.Notify && _store.WasPendingBeforeRestart(item.Id) && item.CreatedAt < _time.GetUtcNow() - RepopWindow)
+        {
+            // Unread for over a day: back in the tray as unread, without popping up, toasting or sounding again.
+            // Newer unread notifications pop up again, and open questions always do: they still need an answer.
+            request = request with { Popup = false, Toast = false, Sound = false };
+        }
+
+        _store.Submit(request);
     }
 
     private void Close(HubItem item)

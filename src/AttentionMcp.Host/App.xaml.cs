@@ -128,7 +128,7 @@ public partial class App : Application
 
         var rest = new HubClient(new HttpClient { Timeout = TimeSpan.FromSeconds(30) }, hubUrl, token, serializer);
         var stream = new HubClient(new HttpClient { Timeout = Timeout.InfiniteTimeSpan }, hubUrl, token, serializer);
-        _hubMirror = new HubMirror(_store!, rest, Environment.MachineName);
+        _hubMirror = new HubMirror(_store!, rest, Environment.MachineName, TimeProvider.System);
         _hubMirror.AnsweredElsewhere += (_, item) => _store!.Submit(new AttentionRequest
         {
             Kind = AttentionKind.Notify,

@@ -191,6 +191,30 @@ public sealed class HubMirrorTests : IDisposable
         Assert.True(request.Persistent);
     }
 
+    [Fact]
+    public void AfterARestart_UnreadNotificationsPopUpAgain_ExceptThoseOverADayOld_AndOpenQuestionsAlwaysDo()
+    {
+        var store = new AttentionRequestStore(_time);
+        using var mirror = new HubMirror(store, new HubClient(new HttpClient(_hub), new Uri("https://hub.test/"), new HubToken(_tokenPath), _serializer), Machine, _time);
+        HubItem Notice(string id, double hoursAgo) => Ask(id) with { Kind = HubItemKind.Notify, Options = [], CreatedAt = _time.GetUtcNow().AddHours(-hoursAgo) };
+        var recent = Notice("n1", 23);
+        var old = Notice("n2", 25);
+        var oldAsk = Ask("a1") with { CreatedAt = _time.GetUtcNow().AddHours(-48) };
+        store.Load(new[] { recent, old, oldAsk }.Select(i =>
+            new AttentionRecord(mirror.ToRequest(i), new AttentionResponse { RequestId = i.Id, Status = AttentionStatus.Pending })));
+
+        mirror.Apply(Snapshot(recent, old, oldAsk));
+
+        Assert.True(store.Get("n1")!.Request.Popup);
+        var quiet = store.Get("n2")!;
+        Assert.Equal(AttentionStatus.Pending, quiet.Response.Status);
+        Assert.False(quiet.Request.Popup);
+        Assert.False(quiet.Request.Toast);
+        Assert.False(quiet.Request.Sound);
+        Assert.True(store.Get("a1")!.Request.Popup);
+        store.Dispose();
+    }
+
     private static HubItem Ask(string id) => new()
     {
         Id = id,
