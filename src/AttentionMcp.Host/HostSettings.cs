@@ -31,6 +31,9 @@ public sealed class HostSettings
     public PopupPosition PopupPosition { get; set; } = PopupPosition.BottomRight;
 
     public LoopGuardSettings LoopGuard { get; set; } = new();
+
+    /// <summary>Which sessions the app wakes itself from the command line, next to or instead of a babysitter session.</summary>
+    public AttentionMcp.Core.Hub.DirectWakeSettings DirectWake { get; set; } = new();
 }
 
 public sealed class SettingsStore

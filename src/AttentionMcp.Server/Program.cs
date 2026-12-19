@@ -32,7 +32,9 @@ if (args.Length > 0 && string.Equals(args[0], AttentionMcp.Core.CopilotSettings.
     // hub-bridge --agent <app/account>: a stdio MCP server forwarding every tool to the hub, for Copilot apps.
     var agentAt = Array.FindIndex(args, a => string.Equals(a, "--agent", StringComparison.OrdinalIgnoreCase));
     var agentId = agentAt >= 0 && agentAt + 1 < args.Length ? args[agentAt + 1] : null;
-    var agent = AttentionMcp.Core.Hub.AgentIdentity.Create(null, agentId, agentId is null ? null : AttentionMcp.Core.CopilotSettings.Title(agentId));
+    // A Copilot CLI session is its own agent when Copilot says which session started this bridge; else the account is.
+    var agent = (agentId is null ? null : AttentionMcp.Core.Hub.HarnessSessions.CopilotSession(agentId, Environment.GetEnvironmentVariable))
+        ?? AttentionMcp.Core.Hub.AgentIdentity.Create(null, agentId, agentId is null ? null : AttentionMcp.Core.CopilotSettings.Title(agentId));
     if (agent.Id is null)
     {
         Console.Error.WriteLine("hub-bridge needs --agent <app/account>, e.g. --agent copilot-vscode/gusarov (letters, digits and dashes).");

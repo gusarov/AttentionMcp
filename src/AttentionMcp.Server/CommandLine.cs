@@ -13,7 +13,7 @@ public sealed class CommandLine
 {
     public const string WaitMailVerb = "wait-mail";
 
-    public static readonly string[] Verbs = ["notify", "ask", "cancel", "list", "ping", "version", "--version", "stop-host", "claude-hook", ClaudeCodeCommands.HubHeadersVerb, "hub-token", WaitMailVerb, "install-claude-code", "uninstall-claude-code", "install-copilot", "uninstall-copilot", "help", "--help", "-h"];
+    public static readonly string[] Verbs = ["notify", "ask", "cancel", "list", "ping", "version", "--version", "wake", "stop-host", "claude-hook", ClaudeCodeCommands.HubHeadersVerb, "hub-token", WaitMailVerb, "install-claude-code", "uninstall-claude-code", "install-copilot", "uninstall-copilot", "help", "--help", "-h"];
 
     private readonly AttentionClient _client;
     private readonly IpcSerializer _serializer;
@@ -25,6 +25,28 @@ public sealed class CommandLine
         _client = client;
         _serializer = serializer;
         _hub = hub;
+    }
+
+    /// <summary>What a babysitter session runs for a PUSH request: the same resume the desktop app can do itself.</summary>
+    private static async Task<int> WakeAsync(Dictionary<string, List<string>> options, CancellationToken cancellationToken)
+    {
+        var id = options.TryGetValue("id", out var ids) ? ids.FirstOrDefault() : null;
+        if (HarnessSessions.FromPushId(id, Environment.MachineName) is not { } target)
+        {
+            Console.Error.WriteLine("wake needs --id codex_<thread id> or --id copilot_<session id>, as a PUSH message gives it.");
+            return 1;
+        }
+
+        var waker = new DirectWaker(() => new DirectWakeSettings { Codex = true, Copilot = true });
+        if (waker.CommandFor(target) is null)
+        {
+            Console.Error.WriteLine($"The {target.Harness} program was not found on this PC.");
+            return 1;
+        }
+
+        var woken = await waker.WakeAsync(target, cancellationToken);
+        Console.WriteLine(woken ? $"woken {target.PushId}" : $"not woken {target.PushId}: the run failed; the session may be open in another window or process");
+        return woken ? 0 : 2;
     }
 
     /// <summary>The hub version of notify / ask / cancel / list; null for other verbs.</summary>
@@ -181,6 +203,9 @@ public sealed class CommandLine
                     Require(await _client.PingAsync(launchIfMissing: options.ContainsKey("start"), cancellationToken));
                     Console.WriteLine("pong");
                     return 0;
+
+                case "wake":
+                    return await WakeAsync(options, cancellationToken);
 
                 case "version":
                 case "--version":
@@ -367,6 +392,9 @@ public sealed class CommandLine
         AttentionMcp.Server cancel --id ID [--reason R]
         AttentionMcp.Server list   [--pending]
         AttentionMcp.Server ping   [--start]
+        AttentionMcp.Server wake   --id codex_<thread id> | copilot_<session id>
+                                   resumes that Codex or Copilot CLI session with a fixed prompt to read its hub mail;
+                                   for a babysitter session, which gets the id in a PUSH message. Exit code 0 = woken
         AttentionMcp.Server version                      prints this build's version, e.g. 1.0.46 (5c62472)
         AttentionMcp.Server stop-host
         AttentionMcp.Server install-claude-code [--hub [--hub-url URL]] [--hooks [--no-permissions] [--no-stop]] [--wake] [--no-instructions] [--no-mcp] [--settings PATH] [--dry-run]

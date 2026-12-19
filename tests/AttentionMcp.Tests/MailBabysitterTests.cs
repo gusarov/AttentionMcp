@@ -82,6 +82,49 @@ public sealed class MailBabysitterTests : IDisposable
         Assert.DoesNotContain("hi", body["text"]!.GetValue<string>().Split('\n')[0]);
     }
 
+    [Theory]
+    [InlineData("x/codex/01a28c07-4629-7fb0-9ade-b21c8223c8a8", "codex/01a28c07-4629-7fb0-9ade-b21c8223c8a8", "babysitter-codex-x", "PUSH codex_01a28c07-4629-7fb0-9ade-b21c8223c8a8\n")]
+    [InlineData("x/copilot-cli/0203e207-29b8-4dec-9431-2260425128e1", "copilot-cli/0203e207-29b8-4dec-9431-2260425128e1", "babysitter-copilot-x", "PUSH copilot_0203e207-29b8-4dec-9431-2260425128e1\n")]
+    public async Task ACodexOrCopilotSession_IsPushedThroughItsOwnBabysitter(string to, string agentId, string alias, string firstLine)
+    {
+        _agents = $$"""[{"key":"x/codex/sitter","alias":"{{alias}}","machine":"x"},{"key":"x/local_sitter","alias":"babysitter-x","machine":"x"}]""";
+
+        await ObserveAndWaitAsync(Mail("m1", to));
+
+        Assert.Equal(agentId, _hub.Requests[0].AgentId);
+        var body = JsonNode.Parse(Assert.Single(Pushes()).Body!)!;
+        Assert.Equal(alias, body["to"]!.GetValue<string>());
+        Assert.StartsWith(firstLine, body["text"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task WithOnlyAClaudeBabysitter_ACodexSessionIsNotPushed()
+    {
+        await ObserveAndWaitAsync(Mail("m1", "x/codex/01a28c07-4629-7fb0-9ade-b21c8223c8a8"));
+
+        Assert.Empty(Pushes());
+    }
+
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(1, 1)]
+    public async Task ADirectWake_ComesFirst_AndTheBabysitterIsTheFallback(int exit, int pushes)
+    {
+        _agents = """[{"key":"x/codex/sitter","alias":"babysitter-codex-x","machine":"x"}]""";
+        var ran = 0;
+        var direct = new DirectWaker(() => new DirectWakeSettings { Codex = true }, (_, _) => { ran++; return Task.FromResult(exit); }, () => "codex.exe", () => null);
+        var http = new HttpClient(_hub);
+        HubClient Client(AgentIdentity agent) => new(http, new Uri("https://hub.test/"), new HubToken(_tokenPath), new IpcSerializer(), agent);
+        var babysitter = new MailBabysitter(Client(AgentIdentity.Create(null, "attention-host")), Client, "X", _time, direct);
+
+        var check = babysitter.Observe(Mail("m1", "x/codex/01a28c07-4629-7fb0-9ade-b21c8223c8a8"), CancellationToken.None)!;
+        _time.Advance(MailBabysitter.Grace);
+        await check;
+
+        Assert.Equal(1, ran);
+        Assert.Equal(pushes, Pushes().Count);
+    }
+
     [Fact]
     public async Task MailTheSessionRead_IsNotPushed()
     {

@@ -90,6 +90,7 @@ public sealed partial class TrayIcon : IDisposable
             _automaticNotices,
             _startWithWindows,
             PositionMenu(),
+            DirectWakeMenu(),
             new ToolStripSeparator(),
             _loopGuard,
             _releaseHeld,
@@ -288,6 +289,21 @@ public sealed partial class TrayIcon : IDisposable
             menu.DropDownOpening += (_, _) => item.Checked = _settings.Current.PopupPosition == position;
         }
 
+        return menu;
+    }
+
+    /// <summary>Off by default: the usual way to wake a session is a babysitter session the user opened in that program.</summary>
+    private ToolStripMenuItem DirectWakeMenu()
+    {
+        var menu = new ToolStripMenuItem("Wake sessions with unread mail from the command line");
+        var codex = Toggle("Codex sessions", () => _settings.Current.DirectWake.Codex, v => _settings.Update(s => s.DirectWake.Codex = v));
+        var copilot = Toggle("Copilot CLI sessions", () => _settings.Current.DirectWake.Copilot, v => _settings.Update(s => s.DirectWake.Copilot = v));
+        menu.DropDownItems.AddRange([codex, copilot]);
+        menu.DropDownOpening += (_, _) =>
+        {
+            codex.Checked = _settings.Current.DirectWake.Codex;
+            copilot.Checked = _settings.Current.DirectWake.Copilot;
+        };
         return menu;
     }
 

@@ -139,7 +139,13 @@ The hub shows the name in `list_agents`, on messages and in the admin window. A 
 
 ### Mail a session did not pick up
 
-A desktop session gets its mail from its Stop hook. When mail for a desktop session on this PC is still unread after 3 minutes, whatever the reason, the desktop app asks the PC's **babysitter session** to push it: the babysitter wakes the target with the Claude desktop app's own session message, so the target stays a normal desktop session. This also wakes a session whose process has stopped. Nothing happens on a PC without a babysitter session. See [docs/babysitter-session.md](docs/babysitter-session.md) for how it works and how to start one.
+A Claude desktop session gets its mail from its Stop hook; a Codex or Copilot CLI session only when it asks. When mail for a session on this PC is still unread after 3 minutes, whatever the reason, the desktop app asks that program's **babysitter session** to push it. A babysitter is a session you open in the same program and tell to subscribe: one for Claude (`babysitter-<pc>`), one for Codex (`babysitter-codex-<pc>`), one for Copilot CLI (`babysitter-copilot-<pc>`).
+
+- The Claude babysitter wakes its target with the Claude desktop app's own session message, so the target stays a normal desktop session. This also wakes a session whose process has stopped.
+- The Codex and Copilot babysitters run `AttentionMcp.Server wake --id <id>`, which resumes that one session from the command line. For this, each Codex thread and each Copilot CLI session has its own hub key (`<pc>/codex/<thread id>`, `<pc>/copilot-cli/<session id>`).
+- The desktop app can also run that command itself, without a babysitter: tray menu, "Wake sessions with unread mail from the command line". Off by default.
+
+Nothing happens for a program that has neither a babysitter session nor that switch. See [docs/babysitter-session.md](docs/babysitter-session.md) for how it works and the prompts to start one.
 
 ### Hub admin window
 
