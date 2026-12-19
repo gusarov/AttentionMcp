@@ -10,6 +10,8 @@ var client = new AttentionClient(endpoint, serializer, new HostProcessLauncher()
 
 if (args.Length > 0 && CommandLine.Verbs.Contains(args[0], StringComparer.OrdinalIgnoreCase))
 {
+    // Claude Code and scripts read our output as UTF-8; the console's own code page turns other alphabets into "?".
+    Console.OutputEncoding = new System.Text.UTF8Encoding(false);
     using var cts = new CancellationTokenSource();
     Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
     // In hub mode (a configured hub and its agent token), scripts talk to the hub; otherwise to the local host over the pipe.
