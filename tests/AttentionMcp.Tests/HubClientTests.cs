@@ -35,6 +35,7 @@ public sealed class HubClientTests : IDisposable
         Assert.Equal("https://hub.test/api/attention", sent.Url);
         Assert.Equal($"Bearer {Secret}", sent.Authorization);
         Assert.Equal(Environment.MachineName, sent.Machine);
+        Assert.Equal(AppVersion.Current.Wire, sent.Version);
         var body = JsonNode.Parse(sent.Body!)!;
         Assert.Equal("ask", body["kind"]!.GetValue<string>());
         Assert.Equal("warning", body["level"]!.GetValue<string>());

@@ -1,0 +1,22 @@
+<Project>
+  <!--
+    The version is 1.0.N, where N is the number of commits: every merge to main gives the next number, with nobody editing a file.
+    Without git (a source archive) it stays at the Version in Directory.Build.props.
+  -->
+  <Target Name="VersionFromGit" BeforeTargets="GetAssemblyVersion;GenerateAssemblyInfo;AddSourceRevisionToInformationalVersion" Condition="'$(AttentionVersionSet)' != 'true'">
+    <Exec Command="git rev-list --count HEAD" WorkingDirectory="$(MSBuildThisFileDirectory)" ConsoleToMSBuild="true" StandardOutputImportance="low" IgnoreExitCode="true" ContinueOnError="true">
+      <Output TaskParameter="ConsoleOutput" PropertyName="AttentionCommitCount" />
+      <Output TaskParameter="ExitCode" PropertyName="AttentionGitExit" />
+    </Exec>
+    <PropertyGroup Condition="'$(AttentionGitExit)' == '0' and $([System.Text.RegularExpressions.Regex]::IsMatch('$(AttentionCommitCount)', '^\d+$'))">
+      <Version>1.0.$(AttentionCommitCount)</Version>
+      <AssemblyVersion>$(Version).0</AssemblyVersion>
+      <FileVersion>$(Version).0</FileVersion>
+      <InformationalVersion>$(Version)</InformationalVersion>
+      <PackageVersion>$(Version)</PackageVersion>
+    </PropertyGroup>
+    <PropertyGroup>
+      <AttentionVersionSet>true</AttentionVersionSet>
+    </PropertyGroup>
+  </Target>
+</Project>

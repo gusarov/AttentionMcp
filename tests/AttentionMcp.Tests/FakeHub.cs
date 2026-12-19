@@ -2,7 +2,7 @@ using System.Net;
 
 namespace AttentionMcp.Tests;
 
-public sealed record SentRequest(string Method, string Url, string? Authorization, string? Machine, string? LastEventId, string? Accept, string? Body, string? AgentLink = null, string? AgentId = null);
+public sealed record SentRequest(string Method, string Url, string? Authorization, string? Machine, string? LastEventId, string? Accept, string? Body, string? AgentLink = null, string? AgentId = null, string? Version = null);
 
 /// <summary>An in-process stand-in for the hub: records each request and answers with <see cref="Reply"/>.</summary>
 public sealed class FakeHub : HttpMessageHandler
@@ -22,7 +22,8 @@ public sealed class FakeHub : HttpMessageHandler
             request.Headers.Accept.FirstOrDefault()?.MediaType,
             request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken),
             request.Headers.TryGetValues("X-Attention-Agent-Link", out var a) ? a.Single() : null,
-            request.Headers.TryGetValues("X-Attention-Agent-Id", out var i) ? i.Single() : null);
+            request.Headers.TryGetValues("X-Attention-Agent-Id", out var i) ? i.Single() : null,
+            request.Headers.TryGetValues("X-Attention-Client-Version", out var v) ? v.Single() : null);
         lock (Requests)
         {
             Requests.Add(sent);

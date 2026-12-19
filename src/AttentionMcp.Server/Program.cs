@@ -53,7 +53,7 @@ if (args.Length > 0 && string.Equals(args[0], AttentionMcp.Core.CopilotSettings.
     bridgeBuilder.Services
         .AddMcpServer(o =>
         {
-            o.ServerInfo = new() { Name = "attention", Version = "1.0.0" };
+            o.ServerInfo = new() { Name = "attention", Version = AppVersion.Current.Number };
             o.ServerInstructions = HubBridge.Instructions;
         })
         .WithStdioServerTransport()
@@ -72,7 +72,7 @@ builder.Services.AddSingleton(client);
 builder.Services
     .AddMcpServer(o =>
     {
-        o.ServerInfo = new() { Name = "attention", Version = "1.0.0" };
+        o.ServerInfo = new() { Name = "attention", Version = AppVersion.Current.Number };
         o.ServerInstructions =
             "Desktop attention channel to the human user. Use 'notify' to report noteworthy events, " +
             "'ask' / 'ask_async' when you need a decision, and 'attract_attention' only when you are blocked " +

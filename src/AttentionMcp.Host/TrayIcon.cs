@@ -49,7 +49,7 @@ public sealed partial class TrayIcon : IDisposable
         _guard = guard;
         _dispatcher = dispatcher;
 
-        _header = new ToolStripMenuItem("Attention MCP") { Enabled = false };
+        _header = new ToolStripMenuItem($"Attention MCP {AppVersion.Current.Number}") { Enabled = false, ToolTipText = AppVersion.Current.Display };
         _doNotDisturb = Toggle("Do not disturb (urgent only)", () => settings.Current.DoNotDisturb, v => settings.Update(s => s.DoNotDisturb = v));
         _respectPresence = Toggle("Quiet while presenting, full screen, Focus or locked", () => settings.Current.RespectPresence, v =>
         {
@@ -214,7 +214,7 @@ public sealed partial class TrayIcon : IDisposable
         }
 
         _releaseHeld.Text = held > 0 ? $"Release all held sessions ({held} call(s) held)" : "Release all held sessions";
-        _header.Text = $"Attention MCP — {summary}";
+        _header.Text = $"Attention MCP {AppVersion.Current.Number} — {summary}";
         var tip = $"Attention MCP\n{summary}" + (_settings.Current.DoNotDisturb ? "\nDo not disturb" : "") + (_presenceStatus is null ? "" : $"\n{_presenceStatus}") + (_hubStatus is null ? "" : $"\n{_hubStatus}");
         _icon.Text = tip.Length > 127 ? tip[..127] : tip;
 
