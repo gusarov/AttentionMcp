@@ -39,8 +39,15 @@ public sealed class ClaudeCodeSettings
         return before != settings.ToJsonString();
     }
 
-    /// <summary>The hook <c>install-claude-code --wake</c> adds: <c>wait-mail --hook</c>, run in the background at every turn end.</summary>
+    /// <summary>The hook <c>install-claude-code --wake</c> adds: <c>wait-mail --hook</c>, run in the background.</summary>
     public const string WakeVerb = "wait-mail";
+
+    /// <summary>
+    /// When the waiter is started: at every turn end, and when a session starts or resumes. Without the second, a session
+    /// whose process was restarted (the desktop app restarted, say) has no waiter until its next turn ends, so mail can't
+    /// wake it; one waiter per session is kept by the waiter's own lock.
+    /// </summary>
+    public static readonly IReadOnlyList<string> WakeEvents = ["Stop", "SessionStart"];
 
     /// <summary>Seconds the wake hook may wait for mail; a waiter that runs out exits quietly and the next turn end starts another.</summary>
     public const int WakeHookTimeoutSeconds = 86400;
@@ -52,21 +59,25 @@ public sealed class ClaudeCodeSettings
         UninstallWake(settings);
         var hooks = settings["hooks"] as JsonObject ?? new JsonObject();
         settings["hooks"] = hooks;
-        var groups = hooks["Stop"] as JsonArray ?? new JsonArray();
-        hooks["Stop"] = groups;
-
-        // asyncRewake: runs in the background and wakes the idle session when it exits with code 2.
-        groups.Add(new JsonObject
+        foreach (var eventName in WakeEvents)
         {
-            ["hooks"] = new JsonArray(new JsonObject
+            var groups = hooks[eventName] as JsonArray ?? new JsonArray();
+            hooks[eventName] = groups;
+
+            // asyncRewake: runs in the background and wakes the idle session when it exits with code 2.
+            groups.Add(new JsonObject
             {
-                ["type"] = "command",
-                ["command"] = Path.GetFullPath(serverExePath),
-                ["args"] = new JsonArray(WakeVerb, "--hook", "--timeout", (WakeHookTimeoutSeconds - 60).ToString(System.Globalization.CultureInfo.InvariantCulture)),
-                ["asyncRewake"] = true,
-                ["timeout"] = WakeHookTimeoutSeconds,
-            }),
-        });
+                ["hooks"] = new JsonArray(new JsonObject
+                {
+                    ["type"] = "command",
+                    ["command"] = Path.GetFullPath(serverExePath),
+                    ["args"] = new JsonArray(WakeVerb, "--hook", "--timeout", (WakeHookTimeoutSeconds - 60).ToString(System.Globalization.CultureInfo.InvariantCulture)),
+                    ["asyncRewake"] = true,
+                    ["timeout"] = WakeHookTimeoutSeconds,
+                }),
+            });
+        }
+
         return before != settings.ToJsonString();
     }
 

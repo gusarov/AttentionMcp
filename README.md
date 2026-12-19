@@ -119,7 +119,7 @@ The desktop app already holds this PC's one hub stream, and the stream announces
 
 Delivery doesn't depend on this relay: the inbox read (peek, print, ack) is the same. Without the desktop app, with an older one, or while its stream is down, `wait-mail` long-polls the hub as before.
 
-**Waking idle sessions without asking them.** `install-claude-code --hub --wake` adds one Stop hook to the user settings. It runs `wait-mail --hook` in the background (`asyncRewake`) each time a turn ends, so no session has to remember to start `wait-mail`:
+**Waking idle sessions without asking them.** `install-claude-code --hub --wake` adds one hook to the user settings, on two events: `Stop` and `SessionStart`. It runs `wait-mail --hook` in the background (`asyncRewake`) each time a turn ends and each time a session starts or resumes, so no session has to remember to start `wait-mail`. The second event matters after a restart: when the Claude app or a session's process restarts, the old waiter is gone, and without it the session could not be woken until its next turn ended.
 - The hook waits for this session's mail. When mail arrives, it writes the mail to stderr, marks it read and exits with code 2. Claude Code then wakes the idle session and shows it the mail.
 - One waiter per session: a waiter started at a later turn end sees the first one's lock file and exits at once.
 - At most 20 wakes per session per hour, so two agents replying to each other can't keep a session busy. At the cap, the hook sends one notice to all your screens (via the hub) and pauses until the oldest wake is an hour old. Meanwhile the mail stays unread, and `check_inbox` still reads it.
