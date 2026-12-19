@@ -11,6 +11,8 @@ namespace AttentionMcp.Server;
 /// <c>hub-bridge</c>: a stdio MCP server that forwards every tool to the Attention Hub's <c>/api/mcp</c>, for clients
 /// that can't run a headers helper (Copilot CLI, VS Code, Visual Studio). It sends this PC's hub token, the machine name
 /// and the agent id it was started with, so the token stays in ~/.pat and each Copilot app and account is its own agent.
+/// A Codex thread is its own agent too: Codex names the thread on each tool call, so the bridge keeps one hub connection
+/// per thread (<see cref="HarnessSessions.CodexSession"/>).
 /// </summary>
 public sealed class HubBridge : IAsyncDisposable
 {
@@ -29,7 +31,7 @@ public sealed class HubBridge : IAsyncDisposable
     private readonly ILoggerFactory _loggers;
     private readonly ILogger _log;
     private readonly SemaphoreSlim _gate = new(1, 1);
-    private McpClient? _client;
+    private readonly Dictionary<AgentIdentity, McpClient> _clients = [];
 
     public HubBridge(HubConfig config, AgentIdentity agent, ILoggerFactory loggers)
     {
@@ -41,19 +43,20 @@ public sealed class HubBridge : IAsyncDisposable
     }
 
     public async ValueTask<ListToolsResult> ListToolsAsync(ListToolsRequestParams? request, CancellationToken cancellationToken) =>
-        await ForwardAsync(client => client.ListToolsAsync(request ?? new ListToolsRequestParams(), cancellationToken), "list the hub's tools").ConfigureAwait(false);
+        await ForwardAsync(_agent, client => client.ListToolsAsync(request ?? new ListToolsRequestParams(), cancellationToken), "list the hub's tools").ConfigureAwait(false);
 
     public async ValueTask<CallToolResult> CallToolAsync(CallToolRequestParams? request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
-        return await ForwardAsync(client => client.CallToolAsync(request, cancellationToken), $"call {request.Name} on the hub").ConfigureAwait(false);
+        var agent = _agent.Id is { } id ? HarnessSessions.CodexSession(id, request.Meta) ?? _agent : _agent;
+        return await ForwardAsync(agent, client => client.CallToolAsync(request, cancellationToken), $"call {request.Name} on the hub").ConfigureAwait(false);
     }
 
     public async ValueTask DisposeAsync()
     {
-        if (_client is not null)
+        foreach (var client in _clients.Values)
         {
-            await _client.DisposeAsync().ConfigureAwait(false);
+            await client.DisposeAsync().ConfigureAwait(false);
         }
 
         _gate.Dispose();
@@ -63,9 +66,9 @@ public sealed class HubBridge : IAsyncDisposable
     /// Forwards one request. A failed connection is dropped so the next request reconnects (the hub may have restarted);
     /// the call itself is not repeated, since a tool like send_message may already have taken effect.
     /// </summary>
-    private async Task<T> ForwardAsync<T>(Func<McpClient, ValueTask<T>> call, string what)
+    private async Task<T> ForwardAsync<T>(AgentIdentity agent, Func<McpClient, ValueTask<T>> call, string what)
     {
-        var client = await ClientAsync().ConfigureAwait(false);
+        var client = await ClientAsync(agent).ConfigureAwait(false);
         try
         {
             return await call(client).ConfigureAwait(false);
@@ -73,31 +76,32 @@ public sealed class HubBridge : IAsyncDisposable
         catch (Exception ex) when (ex is HttpRequestException or IOException or McpException and not McpProtocolException)
         {
             _log.LogWarning(ex, "hub-bridge: couldn't {What}; reconnecting on the next call", what);
-            await ResetAsync(client).ConfigureAwait(false);
+            await ResetAsync(agent, client).ConfigureAwait(false);
             throw new McpException($"The Attention Hub at {_config.Url} couldn't {what}; it may be restarting. Report in chat instead of retrying in a loop.", ex);
         }
     }
 
-    private async Task<McpClient> ClientAsync()
+    private async Task<McpClient> ClientAsync(AgentIdentity agent)
     {
         await _gate.WaitAsync().ConfigureAwait(false);
         try
         {
-            if (_client is not null)
+            if (_clients.TryGetValue(agent, out var existing))
             {
-                return _client;
+                return existing;
             }
 
-            var headers = HubIdentity.Headers(_config.AgentToken.Read(), Environment.MachineName, _agent)
+            var headers = HubIdentity.Headers(_config.AgentToken.Read(), Environment.MachineName, agent)
                 .ToDictionary(p => p.Key, p => p.Value!.GetValue<string>());
             var transport = new HttpClientTransport(
                 new HttpClientTransportOptions { Endpoint = new Uri(_config.Url, "api/mcp"), AdditionalHeaders = headers, Name = "attention-hub" },
                 _loggers);
-            _client = await McpClient.CreateAsync(
+            var created = await McpClient.CreateAsync(
                 transport,
                 new McpClientOptions { ClientInfo = new Implementation { Name = _clientName, Version = AppVersion.Current.Number } },
                 _loggers).ConfigureAwait(false);
-            return _client;
+            _clients[agent] = created;
+            return created;
         }
         finally
         {
@@ -105,14 +109,14 @@ public sealed class HubBridge : IAsyncDisposable
         }
     }
 
-    private async Task ResetAsync(McpClient failed)
+    private async Task ResetAsync(AgentIdentity agent, McpClient failed)
     {
         await _gate.WaitAsync().ConfigureAwait(false);
         try
         {
-            if (ReferenceEquals(_client, failed))
+            if (_clients.TryGetValue(agent, out var current) && ReferenceEquals(current, failed))
             {
-                _client = null;
+                _clients.Remove(agent);
             }
         }
         finally

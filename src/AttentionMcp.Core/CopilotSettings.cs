@@ -37,6 +37,7 @@ public sealed partial class CopilotSettings
             "copilot-cli" => "Copilot CLI",
             "copilot-vscode" => "Copilot in VS Code",
             "copilot-vs" => "Copilot in Visual Studio",
+            "codex" => "Codex",
             _ => app,
         };
         return account.Length > 0 ? $"{name} ({account})" : name;

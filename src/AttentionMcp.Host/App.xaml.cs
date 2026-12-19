@@ -118,7 +118,7 @@ public partial class App : Application
 
         try
         {
-            StartHub(serializer);
+            StartHub(serializer, settings);
         }
         catch (InvalidOperationException ex)
         {
@@ -131,7 +131,7 @@ public partial class App : Application
     /// Mirrors the Attention Hub when this PC has a hub token: hub items show here, and answers go back to the hub.
     /// The local pipe keeps serving agents still on the stdio server until they move to the hub.
     /// </summary>
-    private void StartHub(IpcSerializer serializer)
+    private void StartHub(IpcSerializer serializer, SettingsStore settings)
     {
         if (HubConfig.Load() is not { } config || !File.Exists(config.NotifierToken.Path))
         {
@@ -177,7 +177,8 @@ public partial class App : Application
             new HubClient(restHttp, hubUrl, token, serializer, hostAgent),
             session => new HubClient(restHttp, hubUrl, token, serializer, session),
             Environment.MachineName,
-            TimeProvider.System);
+            TimeProvider.System,
+            new DirectWaker(() => settings.Current.DirectWake));
         subscription.EventReceived += (_, hubEvent) =>
         {
             if (hubEvent is { Type: HubEventType.Message, Message: { } mail })
