@@ -76,4 +76,24 @@ public sealed class SessionTitlesTests : IDisposable
     [InlineData("my-bot", "my-bot")]
     public void ACopilotBridge_NamesItsAppAndAccount(string agentId, string title) =>
         Assert.Equal(title, CopilotSettings.Title(agentId));
+
+    [Theory]
+    [InlineData("claude://code/continue?session=local_abc", null, "claude-code")]
+    [InlineData(null, "claude-code/e25903c5", "claude-code")]
+    [InlineData(null, "codex/gusarov", "codex")]
+    [InlineData(null, "copilot-cli/dmitry-gusarov-soti", "copilot-cli")]
+    [InlineData(null, "attention-host", "attention-host")]
+    public void EveryAgent_SaysWhatKindItIs(string? link, string? id, string client)
+    {
+        var headers = AgentIdentity.Create(link, id).Headers().ToDictionary(h => h.Key, h => h.Value);
+
+        Assert.Equal(client, headers[AgentIdentity.ClientHeader]);
+    }
+
+    [Fact]
+    public void NoIdentity_SendsNoKind()
+    {
+        Assert.Empty(AgentIdentity.None.Headers());
+        Assert.Empty(AgentIdentity.Create("https://evil.test", "not valid!").Headers());
+    }
 }
