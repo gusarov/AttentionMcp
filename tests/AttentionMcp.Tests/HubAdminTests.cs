@@ -22,6 +22,32 @@ public sealed class HubAdminTests : IDisposable
     private static HttpResponseMessage Json(string json) => new(HttpStatusCode.OK) { Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json") };
 
     [Fact]
+    public void StateOf_UsesTheHubsState_AndWorksItOutForAnOlderHub()
+    {
+        HubAdminAgent Agent(string key, int minutesAgo, bool? waiting = false, string? alias = null, string? state = null) =>
+            new() { Key = key, Alias = alias, LastSeen = Now.AddMinutes(-minutesAgo), WaitingNow = waiting, State = state };
+        var waiting = Agent("x/local_a", 500, waiting: true);
+        var recent = Agent("x/local_b", 29);
+        var silent = Agent("x/local_c", 31);
+        var codex = Agent("x/codex/01a2873d-e3b9-7222-b925-c98dbe2728a6", 300);
+        var elsewhere = Agent("cad614/local_d", 300);
+        var sitter = Agent("x/local_s", 5, alias: "babysitter-x");
+        var deadSitter = Agent("x/codex/01a28bd8-33b8-7a01-9a3d-720dfe717205", 90, alias: "babysitter-codex-x");
+        HubAdminAgent[] all = [waiting, recent, silent, codex, elsewhere, sitter, deadSitter];
+
+        Assert.Equal(HubAgentState.Listening, HubAdminView.StateOf(waiting, all, Now));
+        Assert.Equal(HubAgentState.Recent, HubAdminView.StateOf(recent, all, Now));
+        // Silent, but this PC's Claude babysitter is awake.
+        Assert.Equal(HubAgentState.Wakeable, HubAdminView.StateOf(silent, all, Now));
+        // The Codex babysitter is itself silent, and another PC has none.
+        Assert.Equal(HubAgentState.Gone, HubAdminView.StateOf(codex, all, Now));
+        Assert.Equal(HubAgentState.Gone, HubAdminView.StateOf(elsewhere, all, Now));
+        Assert.Equal(HubAgentState.Gone, HubAdminView.StateOf(silent, [silent], Now));
+        // The hub's own word wins.
+        Assert.Equal("listening", HubAdminView.StateOf(Agent("x/local_e", 900, state: "listening"), all, Now));
+    }
+
+    [Fact]
     public async Task Overview_IsReadWithTheAdminToken_AndMissingPartsAreEmpty()
     {
         _hub.Reply = _ => Json("""

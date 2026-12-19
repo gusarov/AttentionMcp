@@ -125,12 +125,23 @@ public partial class HubAdminWindow : Window
         }
     }
 
+    private static readonly string[] StateOrder = [HubAgentState.Listening, HubAgentState.Recent, HubAgentState.Wakeable, HubAgentState.Gone];
+
+    private void OnActiveOnlyChanged(object sender, RoutedEventArgs e)
+    {
+        // Also raised while the window is being built, before there is anything to show.
+        if (IsLoaded)
+        {
+            ShowOverview();
+        }
+    }
+
     private void ShowOverview()
     {
         var now = DateTimeOffset.UtcNow;
         var o = _overview;
         var since = o.Server.StartedAt is { } started ? $"running since {started.ToLocalTime():MMM d HH:mm} (counters start there)" : "start time unknown";
-        HeaderText.Text = $"Hub {_hubUrl.Authority}  ·  {o.Agents.Count} agents  ·  {o.Traffic.Sum(t => t.Count)} messages  ·  {o.Unread.Sum(u => u.Count)} unread  ·  {o.Items.Pending} open items";
+        HeaderText.Text = $"Hub {_hubUrl.Authority}  ·  {o.Agents.Count(a => HubAdminView.StateOf(a, o.Agents, now) != HubAgentState.Gone)} active of {o.Agents.Count} agents  ·  {o.Traffic.Sum(t => t.Count)} messages  ·  {o.Unread.Sum(u => u.Count)} unread  ·  {o.Items.Pending} open items";
         ServerText.Text =
             $"Version {o.Server.Version ?? "unknown"}, {since}. Database: {(o.Server.MongoOk switch { true => "OK", false => "DOWN", null => "unknown" })}.\n" +
             $"Notifications and questions: {o.Items.Pending} open, {o.Items.Closed} closed in this period" +
@@ -161,12 +172,20 @@ public partial class HubAdminWindow : Window
         TrafficList.ItemsSource = o.Traffic.OrderByDescending(t => t.Count).ToList();
 
         var selected = (AgentList.SelectedItem as AgentRow)?.Key;
-        var agents = o.Agents.OrderByDescending(a => a.LastSeen).Select(a =>
+        // Most reachable first. "Active only" hides the gone ones, except those with unread mail: that mail needs a look.
+        var states = o.Agents.ToDictionary(a => a.Key, a => HubAdminView.StateOf(a, o.Agents, now));
+        var activeOnly = ActiveOnly.IsChecked == true;
+        var agents = o.Agents
+            .Where(a => !activeOnly || states[a.Key] != HubAgentState.Gone || HubAdminView.UnreadFor(o, a) is { Count: > 0 })
+            .OrderBy(a => Array.IndexOf(StateOrder, states[a.Key]) is var rank && rank < 0 ? StateOrder.Length : rank)
+            .ThenByDescending(a => a.LastSeen)
+            .Select(a =>
         {
             var unread = HubAdminView.UnreadFor(o, a);
             return new AgentRow(
                 a.Key,
                 a.Alias ?? "",
+                states[a.Key],
                 a.Client ?? "",
                 a.Title ?? "",
                 a.Version ?? "",
@@ -178,7 +197,7 @@ public partial class HubAdminWindow : Window
 
         // Mail nobody is there to read goes on top: otherwise the header counts unread mail that no row shows.
         agents.InsertRange(0, HubAdminView.UnreadWithoutReceiver(o).Select(u =>
-            new AgentRow(u.Key, "", "(no receiver)", u.Title ?? "", "", "—", "—", u.Count, HubAdminView.Ago(u.OldestAt, now), HasAgent: false)));
+            new AgentRow(u.Key, "", "", "(no receiver)", u.Title ?? "", "", "—", "—", u.Count, HubAdminView.Ago(u.OldestAt, now), HasAgent: false)));
         AgentList.ItemsSource = agents;
         AgentList.SelectedItem = agents.FirstOrDefault(a => a.Key == selected);
 
@@ -448,7 +467,7 @@ public partial class HubAdminWindow : Window
 
     private sealed record LimitRow(HubLimitRow Row, string Held);
 
-    private sealed record AgentRow(string Key, string Alias, string Client, string Title, string Version, string LastSeen, string Waiting, int Unread, string OldestUnread, bool HasAgent = true);
+    private sealed record AgentRow(string Key, string Alias, string State, string Client, string Title, string Version, string LastSeen, string Waiting, int Unread, string OldestUnread, bool HasAgent = true);
 
     private sealed record MessageRow(HubAdminMessage Message, string Time, string From, string To, string Read, string Preview);
 }

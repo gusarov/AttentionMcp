@@ -17,6 +17,19 @@ public sealed class HubException : Exception
     public HttpStatusCode? Status { get; }
 }
 
+/// <summary>What a hub call says about the agent it is made as.</summary>
+public enum HubCallRole
+{
+    /// <summary>The agent itself, calling as usual.</summary>
+    Agent,
+
+    /// <summary>The agent's mail waiter: the hub counts the agent as listening for mail.</summary>
+    Listener,
+
+    /// <summary>Someone else looking into the agent's inbox (the desktop app): the hub must not count the agent as seen.</summary>
+    Observer,
+}
+
 /// <summary>Reads the bearer token from its file on every use, so a rotated token is picked up without a restart.</summary>
 public sealed class HubToken
 {
@@ -53,12 +66,17 @@ public sealed class HubClient
     private readonly JsonSerializerOptions _json;
     private readonly SseReader _sse = new();
     private readonly AgentIdentity _agent;
+    private readonly HubCallRole _role;
 
     /// <param name="agent">
     /// Sent so the hub files this client under the same agent key as the session's own MCP calls (agent mail).
     /// </param>
-    public HubClient(HttpClient http, Uri baseUrl, HubToken token, IpcSerializer serializer, AgentIdentity? agent = null)
+    public const string ListeningHeader = "X-Attention-Listening";
+    public const string ObserverHeader = "X-Attention-Observer";
+
+    public HubClient(HttpClient http, Uri baseUrl, HubToken token, IpcSerializer serializer, AgentIdentity? agent = null, HubCallRole role = HubCallRole.Agent)
     {
+        _role = role;
         _http = http;
         _baseUrl = baseUrl;
         _token = token;
@@ -278,7 +296,21 @@ public sealed class HubClient
         var request = new HttpRequestMessage(method, new Uri(_baseUrl, path)) { Content = content };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token.Read());
         request.Headers.Add("X-Attention-Machine", Environment.MachineName);
-        request.Headers.Add(AppVersion.Header, AppVersion.Current.Wire);
+        switch (_role)
+        {
+            case HubCallRole.Observer:
+                // Not the agent's own program: its version would overwrite the agent's on the hub.
+                request.Headers.Add(ObserverHeader, "1");
+                break;
+            case HubCallRole.Listener:
+                request.Headers.Add(ListeningHeader, "1");
+                request.Headers.Add(AppVersion.Header, AppVersion.Current.Wire);
+                break;
+            default:
+                request.Headers.Add(AppVersion.Header, AppVersion.Current.Wire);
+                break;
+        }
+
         foreach (var (name, value) in _agent.Headers())
         {
             request.Headers.Add(name, value);
