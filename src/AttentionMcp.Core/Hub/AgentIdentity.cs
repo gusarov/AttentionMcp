@@ -15,6 +15,12 @@ public sealed partial record AgentIdentity(string? Link, string? Id, string? Tit
     /// <summary>The title as UTF-8, percent-encoded: a header can't carry non-ASCII text as it is.</summary>
     public const string TitleHeader = "X-Attention-Agent-Title";
 
+    /// <summary>The kind of agent, e.g. claude-code, codex, copilot-cli: the hub lists it, so nobody has to read it out of a key.</summary>
+    public const string ClientHeader = "X-Attention-Agent-Client";
+
+    /// <summary>What a desktop session link stands for: only Claude Code has them.</summary>
+    public const string ClaudeCodeClient = "claude-code";
+
     /// <summary>Set by Claude Code for every session, including <c>claude --bg</c> and terminal ones.</summary>
     public const string ClaudeCodeSessionVariable = "CLAUDE_CODE_SESSION_ID";
 
@@ -30,6 +36,9 @@ public sealed partial record AgentIdentity(string? Link, string? Id, string? Tit
         : id is not null && AgentId().IsMatch(id) ? new(null, id, SessionTitles.Clean(title))
         : None;
 
+    /// <summary>The kind of agent: Claude Code for a session link, else the first part of the id (codex/gusarov is codex).</summary>
+    public string? Client => Link is not null ? ClaudeCodeClient : Id?.Split('/')[0];
+
     /// <summary>The headers to send; the hub answers 400 to an invalid id, so only validated values get here.</summary>
     public IEnumerable<KeyValuePair<string, string>> Headers()
     {
@@ -40,6 +49,11 @@ public sealed partial record AgentIdentity(string? Link, string? Id, string? Tit
         else if (Id is not null)
         {
             yield return new(IdHeader, Id);
+        }
+
+        if (Client is not null)
+        {
+            yield return new(ClientHeader, Client);
         }
 
         if (Title is not null)
