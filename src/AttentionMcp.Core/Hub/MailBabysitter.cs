@@ -51,15 +51,34 @@ public sealed class MailBabysitter
     public static string? SessionOf(string to, string machine) =>
         HarnessSessions.TargetOf(to, machine) is { Harness: Harness.Claude } target ? target.Session : null;
 
-    /// <summary>A <c>message</c> event; returns the check started for mail to a session here that can be woken, or null for other mail.</summary>
-    public Task? Observe(HubMessage message, CancellationToken cancellationToken) =>
-        HarnessSessions.TargetOf(message.To, _machine) is { } target ? CheckLaterAsync(message, target, cancellationToken) : null;
+    /// <summary>
+    /// A <c>message</c> event; returns the check started for mail to a session here that can be woken, or to an alias
+    /// (whose holder is looked up when the check runs), or null for other mail.
+    /// </summary>
+    public Task? Observe(HubMessage message, CancellationToken cancellationToken)
+    {
+        if (HarnessSessions.TargetOf(message.To, _machine) is { } target)
+        {
+            return CheckLaterAsync(message, target, cancellationToken);
+        }
 
-    private async Task CheckLaterAsync(HubMessage message, WakeTarget target, CancellationToken cancellationToken)
+        // No slash: an alias or a PC's name. Mail to this PC as a whole has no one session to wake.
+        var named = !message.To.Contains('/') && !string.Equals(message.To, _machine, StringComparison.OrdinalIgnoreCase);
+        return named ? CheckLaterAsync(message, null, cancellationToken) : null;
+    }
+
+    /// <param name="known">The session the mail is addressed to by key; null when it is addressed to an alias.</param>
+    private async Task CheckLaterAsync(HubMessage message, WakeTarget? known, CancellationToken cancellationToken)
     {
         try
         {
             await Task.Delay(Grace, _time, cancellationToken).ConfigureAwait(false);
+
+            if ((known ?? await HolderAsync(message.To, cancellationToken).ConfigureAwait(false)) is not { } target)
+            {
+                // The alias is held by a session on another PC, by nothing that can be woken, or by nobody.
+                return;
+            }
 
             var unread = await _asSession(target.Identity).InboxAsync(0, peek: true, agentOnly: true, cancellationToken).ConfigureAwait(false);
             if (!unread.Any(m => m.Id == message.Id && m.ReadAt is null))
@@ -88,7 +107,7 @@ public sealed class MailBabysitter
                 return;
             }
 
-            if (sitter is null || string.Equals(sitter.Key, message.To, StringComparison.OrdinalIgnoreCase))
+            if (sitter is null || HarnessSessions.TargetOf(sitter.Key, _machine)?.PushId == target.PushId)
             {
                 // No babysitter to fall back to, or it is the session itself: it can't wake itself.
                 return;
@@ -108,6 +127,14 @@ public sealed class MailBabysitter
             // Tolerable: the push is a second net; the mail stays in the inbox, and the hub's 30-minute reminder still comes.
             Trace.TraceWarning($"Mail push check failed for {message.Id}: {ex}");
         }
+    }
+
+    /// <summary>The session on this PC that holds <paramref name="alias"/>, if it is one that can be woken.</summary>
+    private async Task<WakeTarget?> HolderAsync(string alias, CancellationToken cancellationToken)
+    {
+        var agents = await _host.AgentsAsync(cancellationToken).ConfigureAwait(false);
+        var holder = agents.FirstOrDefault(a => string.Equals(a.Alias, alias, StringComparison.OrdinalIgnoreCase));
+        return holder is null ? null : HarnessSessions.TargetOf(holder.Key, _machine);
     }
 
     /// <summary>Whether this session may be pushed now; counts the push when it may.</summary>

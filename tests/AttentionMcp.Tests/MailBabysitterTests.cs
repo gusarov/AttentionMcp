@@ -45,17 +45,43 @@ public sealed class MailBabysitterTests : IDisposable
     private List<SentRequest> Pushes() => _hub.Requests.Where(r => r.Method == "POST").ToList();
 
     [Theory]
-    [InlineData("x/local_abc", "local_abc")]
-    [InlineData("X/local_abc", "local_abc")]
-    [InlineData("cad614/local_abc", null)]
-    [InlineData("x/claude-code/s1", null)]
-    [InlineData("x/copilot-cli/gusarov", null)]
-    [InlineData("quotaly-devops", null)]
-    [InlineData("x", null)]
-    public void OnlyMailToADesktopSessionOnThisPc_IsWatched(string to, string? session)
+    [InlineData("x/local_abc", "local_abc", true)]
+    [InlineData("X/local_abc", "local_abc", true)]
+    [InlineData("cad614/local_abc", null, false)]
+    [InlineData("x/claude-code/s1", null, false)]
+    [InlineData("x/copilot-cli/gusarov", null, false)]
+    [InlineData("quotaly-devops", null, true)]
+    [InlineData("x", null, false)]
+    public void MailToASessionOnThisPc_OrToAnAlias_IsWatched(string to, string? session, bool watched)
     {
         Assert.Equal(session, MailBabysitter.SessionOf(to, "X"));
-        Assert.Equal(session is null, _babysitter.Observe(Mail("m1", to), CancellationToken.None) is null);
+        Assert.Equal(watched, _babysitter.Observe(Mail("m1", to), CancellationToken.None) is not null);
+    }
+
+    [Fact]
+    public async Task MailToAnAlias_IsPushedForTheSessionThatHoldsIt()
+    {
+        _agents = """[{"key":"x/local_sitter","alias":"babysitter-x","machine":"x"},{"key":"x/local_abc","alias":"quotaly-devops","machine":"x"}]""";
+
+        await ObserveAndWaitAsync(Mail("m1", "quotaly-devops"));
+
+        // Most mail is sent to an alias; the holder is looked up, then its inbox is peeked as that session.
+        Assert.Contains(_hub.Requests, r => r.Url.Contains("/inbox", StringComparison.Ordinal) && r.AgentLink == SessionLink);
+        Assert.StartsWith("PUSH local_abc", JsonNode.Parse(Assert.Single(Pushes()).Body!)!["text"]!.GetValue<string>());
+    }
+
+    [Theory]
+    [InlineData("""[{"key":"cad614/local_abc","alias":"quotaly-devops","machine":"cad614"}]""")]
+    [InlineData("""[{"key":"x/copilot-vscode/gusarov","alias":"quotaly-devops","machine":"x"}]""")]
+    [InlineData("[]")]
+    public async Task MailToAnAlias_HeldElsewhereOrByNobody_IsLeftAlone(string agents)
+    {
+        _agents = agents;
+
+        await ObserveAndWaitAsync(Mail("m1", "quotaly-devops"));
+
+        Assert.DoesNotContain(_hub.Requests, r => r.Url.Contains("/inbox", StringComparison.Ordinal));
+        Assert.Empty(Pushes());
     }
 
     [Fact]
