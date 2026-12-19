@@ -48,6 +48,27 @@ public sealed record HubAdminAgent
 
     /// <summary>Whether the agent is waiting for mail right now; null when the hub doesn't know.</summary>
     public bool? WaitingNow { get; init; }
+
+    /// <summary>The hub's own word for how reachable the agent is (see <see cref="HubAgentState"/>); null from an older hub.</summary>
+    public string? State { get; init; }
+}
+
+/// <summary>How reachable an agent is, most reachable first.</summary>
+public static class HubAgentState
+{
+    /// <summary>Waiting for mail now: mail reaches it in seconds.</summary>
+    public const string Listening = "listening";
+
+    /// <summary>Not waiting, but it called the hub in the last <see cref="RecentFor"/>.</summary>
+    public const string Recent = "recent";
+
+    /// <summary>Silent, but a babysitter session of its kind on its PC can wake it.</summary>
+    public const string Wakeable = "wakeable";
+
+    /// <summary>Silent, and nothing can wake it.</summary>
+    public const string Gone = "gone";
+
+    public static readonly TimeSpan RecentFor = TimeSpan.FromMinutes(30);
 }
 
 /// <summary>One live stream subscriber: a desktop notifier or a bot.</summary>

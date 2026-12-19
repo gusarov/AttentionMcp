@@ -119,6 +119,31 @@ public static class HubAdminView
         return warnings;
     }
 
+    /// <summary>The agent's state: the hub's when it sends one, else worked out here from what an older hub does send.</summary>
+    public static string StateOf(HubAdminAgent agent, IReadOnlyList<HubAdminAgent> all, DateTimeOffset now)
+    {
+        if (!string.IsNullOrWhiteSpace(agent.State))
+        {
+            return agent.State;
+        }
+
+        if (Awake(agent, now) is { } awake)
+        {
+            return awake;
+        }
+
+        var slash = agent.Key.IndexOf('/');
+        var sitter = slash > 0 ? HarnessSessions.TargetOf(agent.Key, agent.Key[..slash])?.Alias : null;
+        return sitter is not null && all.Any(a => string.Equals(a.Alias, sitter, StringComparison.OrdinalIgnoreCase) && a.Key != agent.Key && Awake(a, now) is not null)
+            ? HubAgentState.Wakeable
+            : HubAgentState.Gone;
+    }
+
+    private static string? Awake(HubAdminAgent agent, DateTimeOffset now) =>
+        agent.WaitingNow == true ? HubAgentState.Listening
+        : agent.LastSeen is { } seen && now - seen < HubAgentState.RecentFor ? HubAgentState.Recent
+        : null;
+
     /// <summary>"just now", "5 min ago", "3 h ago", then the local date and time; "—" for no time.</summary>
     public static string Ago(DateTimeOffset? at, DateTimeOffset now)
     {

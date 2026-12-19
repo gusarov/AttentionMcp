@@ -24,7 +24,9 @@ if (args.Length > 0 && CommandLine.Verbs.Contains(args[0], StringComparer.Ordina
             hubConfig.AgentToken,
             serializer,
             // Same identity as the session's own MCP calls, so wait-mail reads this session's mail.
-            AttentionMcp.Core.Hub.AgentIdentity.FromEnvironment())
+            AttentionMcp.Core.Hub.AgentIdentity.FromEnvironment(),
+            // The waiter reads the inbox every couple of minutes; that tells the hub this session is listening.
+            string.Equals(args[0], CommandLine.WaitMailVerb, StringComparison.OrdinalIgnoreCase) ? AttentionMcp.Core.Hub.HubCallRole.Listener : AttentionMcp.Core.Hub.HubCallRole.Agent)
         : null;
     return await new CommandLine(client, serializer, hub).RunAsync(args, cts.Token);
 }

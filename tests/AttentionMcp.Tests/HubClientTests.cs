@@ -21,6 +21,25 @@ public sealed class HubClientTests : IDisposable
 
     public void Dispose() => File.Delete(_tokenPath);
 
+    [Theory]
+    [InlineData(HubCallRole.Agent, false, false, true)]
+    [InlineData(HubCallRole.Listener, true, false, true)]
+    [InlineData(HubCallRole.Observer, false, true, false)]
+    public async Task TheRoleOfACall_TellsTheHubWhetherTheAgentListens_OrIsOnlyLookedAt(HubCallRole role, bool listening, bool observer, bool version)
+    {
+        _hub.Reply = _ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("[]", System.Text.Encoding.UTF8, "application/json") };
+        var client = new HubClient(new HttpClient(_hub), new Uri("https://hub.test/"), new HubToken(_tokenPath), new IpcSerializer(), AgentIdentity.Create(null, "claude-code/s1"), role);
+
+        await client.InboxAsync(0, peek: true, agentOnly: true, CancellationToken.None);
+
+        var sent = Assert.Single(_hub.Requests);
+        Assert.Equal(listening, sent.Listening);
+        Assert.Equal(observer, sent.Observer);
+        // An observer is not the agent's own program, so it must not report a version as the agent's.
+        Assert.Equal(version, sent.Version is not null);
+        Assert.Equal("claude-code/s1", sent.AgentId);
+    }
+
     [Fact]
     public async Task Create_SendsTheTokenMachineAndSpecJson_AndReadsTheItem()
     {

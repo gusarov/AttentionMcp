@@ -1,7 +1,7 @@
 <Window x:Class="AttentionMcp.Host.HubAdminWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Attention Hub — Admin" Width="1290" Height="680" MinWidth="760" MinHeight="420"
+        Title="Attention Hub — Admin" Width="1370" Height="680" MinWidth="760" MinHeight="420"
         WindowStartupLocation="CenterScreen" FontFamily="Segoe UI" FontSize="13"
         Background="{StaticResource SurfaceBrush}" Foreground="{StaticResource ForegroundBrush}">
     <Window.Resources>
@@ -119,12 +119,15 @@
                         <Button x:Name="AgentReleaseButton" Content="Reset its limits" Style="{StaticResource SecondaryButton}" Click="OnAgentRelease" IsEnabled="False" />
                         <Button x:Name="AgentAliasButton" Content="Remove alias" Style="{StaticResource SecondaryButton}" Click="OnAgentAlias" IsEnabled="False" />
                     </StackPanel>
+                    <CheckBox x:Name="ActiveOnly" DockPanel.Dock="Top" Margin="0,0,0,8" IsChecked="True" Checked="OnActiveOnlyChanged" Unchecked="OnActiveOnlyChanged"
+                              Content="Active only (hide agents that are silent and can't be woken)" />
                     <ListView x:Name="AgentList" SelectionMode="Single" SelectionChanged="OnAgentSelected">
                         <ListView.View>
                             <GridView>
                                 <GridViewColumn Header="Alias" Width="120" DisplayMemberBinding="{Binding Alias}" />
                                 <GridViewColumn Header="Name" Width="230" DisplayMemberBinding="{Binding Title}" />
                                 <GridViewColumn Header="Key" Width="270" DisplayMemberBinding="{Binding Key}" />
+                                <GridViewColumn Header="State" Width="80" DisplayMemberBinding="{Binding State}" />
                                 <GridViewColumn Header="Client" Width="90" DisplayMemberBinding="{Binding Client}" />
                                 <GridViewColumn Header="Version" Width="110" DisplayMemberBinding="{Binding Version}" />
                                 <GridViewColumn Header="Last seen" Width="90" DisplayMemberBinding="{Binding LastSeen}" />

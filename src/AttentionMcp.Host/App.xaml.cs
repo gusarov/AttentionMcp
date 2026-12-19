@@ -175,7 +175,8 @@ public partial class App : Application
         var hostAgent = AgentIdentity.Create(null, "attention-host");
         var babysitter = new MailBabysitter(
             new HubClient(restHttp, hubUrl, token, serializer, hostAgent),
-            session => new HubClient(restHttp, hubUrl, token, serializer, session),
+            // As an observer: the look into a session's inbox must not make the session seem alive on the hub.
+            session => new HubClient(restHttp, hubUrl, token, serializer, session, HubCallRole.Observer),
             Environment.MachineName,
             TimeProvider.System,
             new DirectWaker(() => settings.Current.DirectWake));
