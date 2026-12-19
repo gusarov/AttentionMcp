@@ -152,6 +152,7 @@ public partial class HubAdminWindow : Window
         {
             s.Label,
             Machine = s.Machine ?? "—",
+            Version = s.Version ?? "—",
             Connected = HubAdminView.Ago(s.ConnectedAt, now),
             Presence = s.Presence?.State ?? "—",
             PresenceAt = HubAdminView.Ago(s.Presence?.At, now),
@@ -168,6 +169,7 @@ public partial class HubAdminWindow : Window
                 a.Alias ?? "",
                 a.Client ?? "",
                 a.Title ?? "",
+                a.Version ?? "",
                 HubAdminView.Ago(a.LastSeen, now),
                 a.WaitingNow switch { true => "yes", false => "no", null => "—" },
                 unread?.Count ?? 0,
@@ -176,7 +178,7 @@ public partial class HubAdminWindow : Window
 
         // Mail nobody is there to read goes on top: otherwise the header counts unread mail that no row shows.
         agents.InsertRange(0, HubAdminView.UnreadWithoutReceiver(o).Select(u =>
-            new AgentRow(u.Key, "", "(no receiver)", u.Title ?? "", "—", "—", u.Count, HubAdminView.Ago(u.OldestAt, now), HasAgent: false)));
+            new AgentRow(u.Key, "", "(no receiver)", u.Title ?? "", "", "—", "—", u.Count, HubAdminView.Ago(u.OldestAt, now), HasAgent: false)));
         AgentList.ItemsSource = agents;
         AgentList.SelectedItem = agents.FirstOrDefault(a => a.Key == selected);
 
@@ -446,7 +448,7 @@ public partial class HubAdminWindow : Window
 
     private sealed record LimitRow(HubLimitRow Row, string Held);
 
-    private sealed record AgentRow(string Key, string Alias, string Client, string Title, string LastSeen, string Waiting, int Unread, string OldestUnread, bool HasAgent = true);
+    private sealed record AgentRow(string Key, string Alias, string Client, string Title, string Version, string LastSeen, string Waiting, int Unread, string OldestUnread, bool HasAgent = true);
 
     private sealed record MessageRow(HubAdminMessage Message, string Time, string From, string To, string Read, string Preview);
 }
