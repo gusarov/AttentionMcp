@@ -165,6 +165,25 @@ public sealed class WakeHookSettingsTests
     }
 
     [Fact]
+    public void InstallWake_AlsoStartsTheWaiterWhenASessionStartsOrResumes()
+    {
+        var settings = JsonNode.Parse("""{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"python other.py"}]}]}}""")!.AsObject();
+
+        _settings.InstallWake(settings, Exe);
+
+        // A restarted session has no waiter until its next turn ends, unless one starts with the session.
+        var start = settings["hooks"]!["SessionStart"]!.AsArray();
+        Assert.Equal(2, start.Count);
+        var wake = start[1]!["hooks"]![0]!;
+        Assert.Equal(["wait-mail", "--hook", "--timeout", "86340"], wake["args"]!.AsArray().Select(a => a!.GetValue<string>()));
+        Assert.True(wake["asyncRewake"]!.GetValue<bool>());
+
+        Assert.True(_settings.UninstallWake(settings));
+        Assert.Single(settings["hooks"]!["SessionStart"]!.AsArray());
+        Assert.Null(settings["hooks"]!["Stop"]);
+    }
+
+    [Fact]
     public void TheWakeHook_AndTheNotificationHooks_AreInstalledAndRemovedApart()
     {
         var settings = new JsonObject();
