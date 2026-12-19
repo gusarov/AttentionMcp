@@ -28,8 +28,8 @@ public sealed class HubAdminTests : IDisposable
             {
               "traffic": [{"from":"x/tima","to":"quotaly-devops","count":7,"unread":2}],
               "unread": [{"key":"x/claude-code","alias":"quotaly-devops","count":2,"oldestAt":"2026-12-18T11:00:00Z"}],
-              "agents": [{"key":"x/tima","alias":"tima","machine":"x","client":"tima","lastSeen":"2026-12-18T11:59:00Z","waitingNow":true}],
-              "streams": [{"label":"notifier-x","machine":"X","connectedAt":"2026-12-18T09:00:00Z","presence":null}],
+              "agents": [{"key":"x/tima","alias":"tima","machine":"x","client":"tima","version":"1.0.46+93f2490","lastSeen":"2026-12-18T11:59:00Z","waitingNow":true}],
+              "streams": [{"label":"notifier-x","machine":"X","version":"1.0.46+93f2490","connectedAt":"2026-12-18T09:00:00Z","presence":null}],
               "tokens": [{"label":"admin-x","lastUsedAt":null,"admin":true}],
               "limits": {"settings":{"enabled":true,"notifyPerMinute":5,"mailPerMinute":10,"mailPerHour":100},"usage":[{"key":"agent-x · link","scope":"guard","notifyLastMinute":4},{"key":"x/tima","scope":"mail","mailLastMinute":10,"mailLastHour":12}]},
               "items": {"pending":3,"closed":40,"byKind":{"ask":5,"notify":38}},
@@ -45,6 +45,8 @@ public sealed class HubAdminTests : IDisposable
         Assert.Equal(new HubTraffic("x/tima", "quotaly-devops", 7, 2), Assert.Single(overview.Traffic));
         Assert.True(Assert.Single(overview.Agents).WaitingNow);
         Assert.Null(Assert.Single(overview.Streams).Presence);
+        Assert.Equal("1.0.46+93f2490", overview.Agents[0].Version);
+        Assert.Equal("1.0.46+93f2490", overview.Streams[0].Version);
         Assert.Equal(38, overview.Items.ByKind["notify"]);
         Assert.True(Assert.Single(overview.Tokens).Admin);
         Assert.Equal(5, overview.Limits.Settings.NotifyPerMinute);

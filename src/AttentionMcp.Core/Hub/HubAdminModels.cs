@@ -37,6 +37,9 @@ public sealed record HubAdminAgent
     /// <summary>The readable name the agent sent (a session's title, a folder name, "Copilot CLI (account)"); not unique.</summary>
     public string? Title { get; init; }
 
+    /// <summary>The AttentionMcp build the agent last called with ("1.0.46+93f2490"); null for an older build or another client.</summary>
+    public string? Version { get; init; }
+
     public string? Machine { get; init; }
 
     public string? Client { get; init; }
@@ -53,6 +56,9 @@ public sealed record HubStream
     public string Label { get; init; } = "";
 
     public string? Machine { get; init; }
+
+    /// <summary>The AttentionMcp build the subscriber connected with; null when it sent none.</summary>
+    public string? Version { get; init; }
 
     public DateTimeOffset? ConnectedAt { get; init; }
 
