@@ -114,6 +114,7 @@ public sealed class HubAdminClient
         using var request = new HttpRequestMessage(method, new Uri(_baseUrl, Root + path)) { Content = content };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token.Read());
         request.Headers.Add("X-Attention-Machine", Environment.MachineName);
+        request.Headers.Add(AppVersion.Header, AppVersion.Current.Wire);
         HttpResponseMessage response;
         try
         {

@@ -278,6 +278,7 @@ public sealed class HubClient
         var request = new HttpRequestMessage(method, new Uri(_baseUrl, path)) { Content = content };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token.Read());
         request.Headers.Add("X-Attention-Machine", Environment.MachineName);
+        request.Headers.Add(AppVersion.Header, AppVersion.Current.Wire);
         foreach (var (name, value) in _agent.Headers())
         {
             request.Headers.Add(name, value);

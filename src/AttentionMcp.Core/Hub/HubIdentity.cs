@@ -11,6 +11,7 @@ public static class HubIdentity
         {
             ["Authorization"] = $"Bearer {token}",
             ["X-Attention-Machine"] = machine,
+            [AppVersion.Header] = AppVersion.Current.Wire,
         };
 
         foreach (var (name, value) in agent.Headers())

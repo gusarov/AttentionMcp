@@ -13,7 +13,7 @@ public sealed class CommandLine
 {
     public const string WaitMailVerb = "wait-mail";
 
-    public static readonly string[] Verbs = ["notify", "ask", "cancel", "list", "ping", "stop-host", "claude-hook", ClaudeCodeCommands.HubHeadersVerb, "hub-token", WaitMailVerb, "install-claude-code", "uninstall-claude-code", "install-copilot", "uninstall-copilot", "help", "--help", "-h"];
+    public static readonly string[] Verbs = ["notify", "ask", "cancel", "list", "ping", "version", "--version", "stop-host", "claude-hook", ClaudeCodeCommands.HubHeadersVerb, "hub-token", WaitMailVerb, "install-claude-code", "uninstall-claude-code", "install-copilot", "uninstall-copilot", "help", "--help", "-h"];
 
     private readonly AttentionClient _client;
     private readonly IpcSerializer _serializer;
@@ -180,6 +180,11 @@ public sealed class CommandLine
                 case "ping":
                     Require(await _client.PingAsync(launchIfMissing: options.ContainsKey("start"), cancellationToken));
                     Console.WriteLine("pong");
+                    return 0;
+
+                case "version":
+                case "--version":
+                    Console.WriteLine(AppVersion.Current.Display);
                     return 0;
 
                 case "hub-token":
@@ -362,6 +367,7 @@ public sealed class CommandLine
         AttentionMcp.Server cancel --id ID [--reason R]
         AttentionMcp.Server list   [--pending]
         AttentionMcp.Server ping   [--start]
+        AttentionMcp.Server version                      prints this build's version, e.g. 1.0.46 (5c62472)
         AttentionMcp.Server stop-host
         AttentionMcp.Server install-claude-code [--hub [--hub-url URL]] [--hooks [--no-permissions] [--no-stop]] [--wake] [--no-instructions] [--no-mcp] [--settings PATH] [--dry-run]
                                    adds usage guidance to ~/.claude/CLAUDE.md and registers the MCP server with Claude Code:

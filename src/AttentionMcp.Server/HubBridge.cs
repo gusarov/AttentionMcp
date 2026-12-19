@@ -1,3 +1,4 @@
+using AttentionMcp.Core;
 using AttentionMcp.Core.Hub;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol;
@@ -94,7 +95,7 @@ public sealed class HubBridge : IAsyncDisposable
                 _loggers);
             _client = await McpClient.CreateAsync(
                 transport,
-                new McpClientOptions { ClientInfo = new Implementation { Name = _clientName, Version = "1.0.0" } },
+                new McpClientOptions { ClientInfo = new Implementation { Name = _clientName, Version = AppVersion.Current.Number } },
                 _loggers).ConfigureAwait(false);
             return _client;
         }

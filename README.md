@@ -196,6 +196,14 @@ If open MCP sessions lock the server files, they are renamed to `*.old<timestamp
 
 Set `ATTENTION_MCP_HOST_PATH` to use a host executable from another location.
 
+### Version
+
+Every build has a version `1.0.N`, where N is the number of commits it was built from. So each merge to `main` gives the next number, and nobody edits a version file. Without git the version stays `1.0.0`.
+
+- `AttentionMcp.Server version` prints it with the commit: `1.0.46 (5c62472)`.
+- The tray menu's first line shows it.
+- Every call to a hub carries it in the `X-Attention-Client-Version` header (`1.0.46+5c62472`), so the hub can show which build each PC and agent runs.
+
 ### Claude Code
 
 One command registers the MCP server and the hooks:
