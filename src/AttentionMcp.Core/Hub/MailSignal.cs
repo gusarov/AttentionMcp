@@ -46,7 +46,8 @@ public sealed class HostMailSignal : IMailSignal
         {
             // Tolerable: no host, or an older one; wait-mail long-polls the hub instead.
             Trace.TraceWarning($"wait-mail: no local relay, polling the hub: {ex}");
-            if (ex is AttentionHostUnavailableException)
+            // Not there at all, or it went away while this waiter was connected to it.
+            if (ex is AttentionHostUnavailableException or IOException)
             {
                 await ReviveAsync(cancellationToken).ConfigureAwait(false);
             }
