@@ -13,7 +13,8 @@ public sealed class AttentionHostUnavailableException(string message, Exception?
 /// <summary>Client side of <see cref="AttentionPipeServer"/>; starts the host on demand.</summary>
 public sealed class AttentionClient
 {
-    private static readonly TimeSpan StartupTimeout = TimeSpan.FromSeconds(20);
+    /// <summary>How long a host that was just started gets to open its pipe.</summary>
+    public TimeSpan StartupTimeout { get; init; } = TimeSpan.FromSeconds(20);
 
     private readonly AttentionEndpoint _endpoint;
     private readonly IpcSerializer _serializer;

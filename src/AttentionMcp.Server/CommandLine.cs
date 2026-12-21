@@ -91,7 +91,7 @@ public sealed class CommandLine
                     : null;
                 // With a local host, the session waits on the host's hub stream; without one it long-polls the hub.
                 var agentKey = HostMailSignal.AgentKey(Environment.MachineName, AgentIdentity.FromEnvironment());
-                var signal = agentKey is null ? null : new HostMailSignal(_client, agentKey);
+                var signal = agentKey is null ? null : new HostMailSignal(_client, agentKey, HostStopMarker.ForCurrentUser());
                 var waiter = new AgentMailWaiter(hub, TimeProvider.System, signal);
                 if (!options.ContainsKey("hook"))
                 {
