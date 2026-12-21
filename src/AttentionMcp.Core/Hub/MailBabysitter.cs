@@ -28,6 +28,7 @@ public sealed class MailBabysitter
     private readonly string _machine;
     private readonly TimeProvider _time;
     private readonly DirectWaker? _direct;
+    private readonly Action<string> _log;
     private readonly object _gate = new();
     private readonly Dictionary<string, DateTimeOffset> _lastPush = new(StringComparer.OrdinalIgnoreCase);
     private readonly Queue<DateTimeOffset> _pushes = new();
@@ -35,8 +36,9 @@ public sealed class MailBabysitter
     /// <param name="host">Lists agents and sends the push request, as this PC's host.</param>
     /// <param name="asSession">A client that reads the hub as the given desktop session, to peek at its inbox.</param>
     /// <param name="direct">Wakes a session from the command line, where the user switched that on; tried before the babysitter.</param>
-    public MailBabysitter(HubClient host, Func<AgentIdentity, HubClient> asSession, string machine, TimeProvider time, DirectWaker? direct = null)
+    public MailBabysitter(HubClient host, Func<AgentIdentity, HubClient> asSession, string machine, TimeProvider time, DirectWaker? direct = null, Action<string>? log = null)
     {
+        _log = log ?? (_ => { });
         _direct = direct;
         _host = host;
         _asSession = asSession;
@@ -92,24 +94,31 @@ public sealed class MailBabysitter
             var sitter = agents.FirstOrDefault(a => string.Equals(a.Alias, alias, StringComparison.OrdinalIgnoreCase));
             if (sitter is null && !direct)
             {
-                Trace.TraceInformation($"Mail {message.Id} for {message.To} is unread, and no session holds the alias {alias}: not pushed.");
+                _log($"Unread mail {message.Id} for {message.To}: nothing can wake it (no session holds {alias}, no direct wake)");
                 return;
             }
 
             if (!Admit(target.PushId))
             {
                 // Past the cooldown or the hourly cap, the hub's 30-minute reminder is the net.
+                _log($"Unread mail {message.Id} for {message.To}: not woken, {target.PushId} was woken less than {Cooldown.TotalMinutes:0} minutes ago or the hourly limit is reached");
                 return;
             }
 
-            if (direct && await _direct!.WakeAsync(target, cancellationToken).ConfigureAwait(false))
+            if (direct)
             {
-                return;
+                var woken = await _direct!.WakeAsync(target, cancellationToken).ConfigureAwait(false);
+                _log($"Unread mail {message.Id} for {message.To}: direct wake of {target.PushId} {(woken ? "worked" : "failed (the session may be open in its app)")}");
+                if (woken)
+                {
+                    return;
+                }
             }
 
             if (sitter is null || HarnessSessions.TargetOf(sitter.Key, _machine)?.PushId == target.PushId)
             {
                 // No babysitter to fall back to, or it is the session itself: it can't wake itself.
+                _log($"Unread mail {message.Id} for {message.To}: no babysitter to push {target.PushId} through");
                 return;
             }
 
@@ -117,6 +126,7 @@ public sealed class MailBabysitter
                 alias,
                 $"{Verb} {target.PushId}\n{unread.Count} unread agent mail for this session, the oldest unread for {Grace.TotalMinutes:0} minutes or more. Sent by the Attention host on {_machine}.",
                 cancellationToken).ConfigureAwait(false);
+            _log($"Unread mail {message.Id} for {message.To}: pushed {target.PushId} through {alias}");
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -126,6 +136,7 @@ public sealed class MailBabysitter
         {
             // Tolerable: the push is a second net; the mail stays in the inbox, and the hub's 30-minute reminder still comes.
             Trace.TraceWarning($"Mail push check failed for {message.Id}: {ex}");
+            _log($"Unread mail {message.Id} for {message.To}: the check failed: {ex.Message}");
         }
     }
 

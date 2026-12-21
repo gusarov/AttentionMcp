@@ -60,6 +60,10 @@ public partial class App : Application
         var dataDirectory = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AttentionMcp");
         _logPath = Path.Combine(dataDirectory, "host.log");
+        // Running again: a mail waiter may restart this app if it dies, until the user stops it on purpose.
+        var stopped = HostStopMarker.ForCurrentUser();
+        stopped.Clear();
+        SessionEnding += (_, args) => Log($"Windows session ending: {args.ReasonSessionEnding}", null);
 
         // A single UI-thread exception must not take down the host and every agent waiting on it.
         DispatcherUnhandledException += (_, args) =>
@@ -100,7 +104,7 @@ public partial class App : Application
         ToastNotificationManagerCompat.OnActivated += _coordinator.OnToastActivated;
 
         _guard = new LoopGuard(_store, TimeProvider.System, () => settings.Current.LoopGuard);
-        _tray = new TrayIcon(_store, settings, _coordinator, _guard, new StartupRegistration(), Dispatcher, Shutdown);
+        _tray = new TrayIcon(_store, settings, _coordinator, _guard, new StartupRegistration(), Dispatcher, () => StopOnPurpose(stopped, "tray Exit"));
         _presence.Changed += (_, presence) =>
         {
             _tray.SetPresenceStatus(PresenceStatus(presence));
@@ -112,7 +116,7 @@ public partial class App : Application
         _presenceMonitorTask = Task.Run(() => _presence.RunAsync(_presenceCts.Token));
 
         _pipeServer = new AttentionPipeServer(AttentionEndpoint.ForCurrentUser(), _store, serializer, _guard, _mailRelay);
-        _pipeServer.ShutdownRequested += (_, _) => Dispatcher.BeginInvoke(Shutdown);
+        _pipeServer.ShutdownRequested += (_, _) => Dispatcher.BeginInvoke(() => StopOnPurpose(stopped, "stop-host"));
         _pipeServer.Faulted += (_, ex) => Log("Pipe listener error", ex);
         _pipeServer.Start();
 
@@ -179,7 +183,9 @@ public partial class App : Application
             session => new HubClient(restHttp, hubUrl, token, serializer, session, HubCallRole.Observer),
             Environment.MachineName,
             TimeProvider.System,
-            new DirectWaker(() => settings.Current.DirectWake));
+            new DirectWaker(() => settings.Current.DirectWake),
+            // In the log, so a mail that woke nobody can be explained afterwards.
+            line => Log(line, null));
         subscription.EventReceived += (_, hubEvent) =>
         {
             if (hubEvent is { Type: HubEventType.Message, Message: { } mail })
@@ -223,6 +229,7 @@ public partial class App : Application
             Thread.Sleep(300);
         }
 
+        Log($"Exiting, code {e.ApplicationExitCode}", null);
         _hubCts?.Cancel();
         _presenceCts?.Cancel();
         _presenceMonitorTask?.Wait(TimeSpan.FromSeconds(2));
@@ -239,6 +246,22 @@ public partial class App : Application
         _instanceMutex?.ReleaseMutex();
         _instanceMutex?.Dispose();
         base.OnExit(e);
+    }
+
+    private void StopOnPurpose(HostStopMarker stopped, string how)
+    {
+        Log($"Stopping on purpose: {how}", null);
+        try
+        {
+            stopped.Set(how);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Tolerable: without the marker a mail waiter starts the app again, which the user can stop once more.
+            Log("Could not write the stop marker", ex);
+        }
+
+        Shutdown();
     }
 
     private static string? PresenceStatus(UserPresence presence) => presence switch

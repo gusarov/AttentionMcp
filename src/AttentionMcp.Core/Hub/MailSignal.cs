@@ -15,11 +15,14 @@ public sealed class HostMailSignal : IMailSignal
 {
     private readonly AttentionClient _client;
     private readonly string _agentKey;
+    private readonly HostStopMarker? _stopped;
 
-    public HostMailSignal(AttentionClient client, string agentKey)
+    /// <param name="stopped">When given, a missing host is started again unless the user stopped it on purpose.</param>
+    public HostMailSignal(AttentionClient client, string agentKey, HostStopMarker? stopped = null)
     {
         _client = client;
         _agentKey = agentKey;
+        _stopped = stopped;
     }
 
     /// <summary>
@@ -43,7 +46,35 @@ public sealed class HostMailSignal : IMailSignal
         {
             // Tolerable: no host, or an older one; wait-mail long-polls the hub instead.
             Trace.TraceWarning($"wait-mail: no local relay, polling the hub: {ex}");
+            if (ex is AttentionHostUnavailableException)
+            {
+                await ReviveAsync(cancellationToken).ConfigureAwait(false);
+            }
+
             return null;
+        }
+    }
+
+    /// <summary>
+    /// The watchdog: every waiting session looks for the host every couple of minutes, so one of them starts it again when
+    /// it died. Without the host there are no popups on this PC and nothing pushes unread mail.
+    /// </summary>
+    private async Task ReviveAsync(CancellationToken cancellationToken)
+    {
+        if (_stopped is null || _stopped.IsSet)
+        {
+            return;
+        }
+
+        try
+        {
+            await _client.PingAsync(launchIfMissing: true, cancellationToken).ConfigureAwait(false);
+            Trace.TraceInformation("wait-mail: the attention host was not running and was started again.");
+        }
+        catch (Exception ex) when (ex is AttentionHostUnavailableException or IOException or TimeoutException or InvalidDataException or JsonException)
+        {
+            // Tolerable: the next round, or another session's waiter, tries again; mail still comes from the hub.
+            Trace.TraceWarning($"wait-mail: could not start the attention host: {ex}");
         }
     }
 }

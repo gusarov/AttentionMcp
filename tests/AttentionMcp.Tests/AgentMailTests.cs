@@ -212,6 +212,41 @@ public sealed class AgentMailTests : IDisposable
         Assert.True(await waiting.WaitAsync(TimeSpan.FromSeconds(10)));
     }
 
+    private sealed class CountingLauncher : IHostLauncher
+    {
+        public int Launches { get; private set; }
+
+        public void Launch() => Launches++;
+    }
+
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 0)]
+    public async Task HostSignal_WithoutAHost_StartsItAgain_UnlessTheUserStoppedIt(bool stoppedOnPurpose, int launches)
+    {
+        var markerPath = Path.Combine(Path.GetTempPath(), $"attention-stopped-{Guid.NewGuid():N}");
+        var marker = new HostStopMarker(markerPath);
+        if (stoppedOnPurpose)
+        {
+            marker.Set("test");
+        }
+
+        try
+        {
+            var launcher = new CountingLauncher();
+            var client = new AttentionClient(new AttentionEndpoint($"AttentionMcp-test-{Guid.NewGuid():N}"), new IpcSerializer(), launcher) { StartupTimeout = TimeSpan.FromMilliseconds(300) };
+            var signal = new HostMailSignal(client, "x/local_abc", marker);
+
+            // Still "no relay" for this round: the waiter falls back to the hub while the host comes up.
+            Assert.Null(await signal.WaitAsync(DateTimeOffset.UtcNow, TimeSpan.FromSeconds(5), CancellationToken.None));
+            Assert.Equal(launches, launcher.Launches);
+        }
+        finally
+        {
+            marker.Clear();
+        }
+    }
+
     [Fact]
     public async Task HostSignal_WithoutAHost_SaysNoRelay()
     {
